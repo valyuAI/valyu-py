@@ -7,7 +7,7 @@ with workflow_params expands the template into a normal DeepResearch task.
 """
 
 from pydantic import BaseModel
-from typing import Optional, List, Literal, Union
+from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
 
 WorkflowMode = Literal["instant", "fast", "standard", "heavy", "max"]
@@ -157,3 +157,139 @@ class WorkflowDeleteResponse(BaseModel):
     slug: Optional[str] = None
     deleted_at: Optional[str] = None
     error: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Graph workflows (definitions and runs): /workflows
+#
+# A definition is plain data: typed inputs, optional modules and a graph of
+# steps. The TypedDicts below describe what the API accepts. Every method also
+# takes a plain dict, and the API checks the definition (see
+# `workflows.definitions.validate`).
+# ---------------------------------------------------------------------------
+
+WorkflowTier = Literal["fast", "standard", "heavy"]
+WorkflowStepMode = Literal["fast", "standard", "heavy", "max"]
+WorkflowRunStatus = str  # e.g. queued, running, awaiting_input, completed, failed, cancelled
+
+
+# A research step input. "from" is `<step>.report`, `<step>.output_data`,
+# `<step>.file` or `<step>.research_data` (through a gate: `<gate>.<origin>.report`).
+# "from" and "as" are Python keywords, so this uses the functional form.
+WorkflowStepBinding = TypedDict(
+    "WorkflowStepBinding",
+    {
+        "from": str,
+        "as": Literal["previous_report", "attachment", "data", "research_data"],
+        "carry": Literal["cited", "all", "none"],
+        "max_sources": int,
+        "tables": Union[Literal["all"], List[str]],
+        "optional": bool,
+    },
+    total=False,
+)
+
+
+WorkflowForEach = TypedDict(
+    "WorkflowForEach",
+    {
+        "from": str,  # `<step>.output_data`
+        "path": str,
+        "key": str,
+        "on_item_failure": Literal["continue", "fail_step"],
+    },
+    total=False,
+)
+
+
+class WorkflowCustomAgent(TypedDict, total=False):
+    """Exactly one of name ("owner/slug"), id or slug. `version` is optional."""
+
+    name: str
+    id: str
+    slug: str
+    version: Union[int, str]
+
+
+class WorkflowStepSettings(TypedDict, total=False):
+    """Per-step task settings. A field a step does not set keeps the task default."""
+
+    search_params: Dict[str, Any]
+    tools: Dict[str, Any]
+    hitl: Dict[str, Any]
+    report_length: int
+    urls: List[str]
+    previous_reports: List[str]
+    mcp_servers: List[Dict[str, Any]]
+    custom_agent: WorkflowCustomAgent
+
+
+class WorkflowStep(TypedDict, total=False):
+    """One step. `kind` is research, verify, output, qa_gate, checkpoint or publish.
+    Other fields depend on the kind (query, mode, inputs, settings, output_schema,
+    for_each, type, program, instructions, reviews, visibility, ...)."""
+
+    kind: str
+    when: str
+    after: List[str]
+    description: str
+    query: str
+    mode: WorkflowStepMode
+    inputs: List[Any]
+    settings: WorkflowStepSettings
+    output_schema: Dict[str, Any]
+    list_check: Union[bool, Dict[str, str]]
+    for_each: WorkflowForEach
+    attach_inputs: List[str]
+    type: str
+    program: str
+    instructions: str
+    reviews: List[str]
+    visibility: str
+    tier: WorkflowTier
+    readthrough: bool
+
+
+class WorkflowDefinition(TypedDict, total=False):
+    """A graph workflow definition."""
+
+    name: str
+    version: int
+    description: str
+    inputs: Dict[str, Dict[str, Any]]
+    modules: Dict[str, Dict[str, Any]]
+    steps: Dict[str, WorkflowStep]
+    outputs: List[Union[str, Dict[str, str]]]
+    catalogue: Dict[str, Any]
+
+
+class WorkflowApiResponse(BaseModel):
+    """Result of a graph workflow call.
+
+    On success `data` holds the parsed JSON body. On failure `error`, `code`,
+    `fields` and `details` hold the error body (`{ error, code, fields?,
+    details? }`). `status_code` is the HTTP status. `headers` holds the response
+    headers.
+    """
+
+    success: bool
+    status_code: Optional[int] = None
+    data: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+    code: Optional[str] = None
+    fields: Optional[List[Dict[str, Any]]] = None
+    details: Optional[Dict[str, Any]] = None
+    headers: Optional[Dict[str, str]] = None
+
+
+class WorkflowFileResponse(BaseModel):
+    """A file a workflow output step built."""
+
+    success: bool
+    status_code: Optional[int] = None
+    content: Optional[bytes] = None
+    content_type: Optional[str] = None
+    filename: Optional[str] = None
+    sha256: Optional[str] = None
+    error: Optional[str] = None
+    code: Optional[str] = None

@@ -1,0 +1,440 @@
+"""
+Graph workflows for the Valyu SDK: definitions and runs.
+
+A definition is data: typed inputs, optional modules and a graph of steps
+(research, verify, output, qa_gate, checkpoint, publish). Save it, then run it.
+
+    client.workflows.definitions   save / validate / list / get / versions /
+                                   fork / share / delete / programs
+    client.workflows.runs          estimate / start / get / list / cancel / retry /
+                                   step_data / step_report / step_items /
+                                   checkpoint / approve_checkpoint / download_output
+    client.workflows.sign_upload   sign a large file upload for a file input
+
+Every method returns a `WorkflowApiResponse` (never raises for an API error).
+"""
+
+import base64
+import mimetypes
+import os
+from typing import Any, Dict, List, Optional, Union
+
+from valyu._errors import error_message
+from valyu.types.workflows import (
+    WorkflowApiResponse,
+    WorkflowDefinition,
+    WorkflowFileResponse,
+)
+
+
+def _drop_none(d: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in d.items() if v is not None}
+
+
+def _segment(value: str) -> str:
+    """Refuse a path part that would change the route."""
+    if not isinstance(value, str) or not value or "/" in value or "?" in value or "#" in value:
+        raise ValueError(f"invalid path segment: {value!r}")
+    return value
+
+
+class _GraphBase:
+    def __init__(self, parent):
+        self._parent = parent
+        self._base_url = parent.base_url
+        self._session = parent._session
+
+    def _url(self, path: str) -> str:
+        return f"{self._base_url}/workflows{path}"
+
+    def _call(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Optional[Dict[str, Any]] = None,
+        params: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
+    ) -> WorkflowApiResponse:
+        try:
+            response = self._session.request(
+                method,
+                self._url(path),
+                json=json,
+                params=_drop_none(params or {}) or None,
+                headers=headers,
+            )
+            try:
+                data = response.json()
+            except Exception:
+                data = {}
+            hdrs = dict(getattr(response, "headers", {}) or {})
+            if not response.ok:
+                body = data if isinstance(data, dict) else {}
+                return WorkflowApiResponse(
+                    success=False,
+                    status_code=response.status_code,
+                    error=error_message(body, response.status_code),
+                    code=body.get("code") if isinstance(body.get("code"), str) else None,
+                    fields=body.get("fields") if isinstance(body.get("fields"), list) else None,
+                    details=body.get("details") if isinstance(body.get("details"), dict) else None,
+                    headers=hdrs,
+                )
+            return WorkflowApiResponse(
+                success=True,
+                status_code=response.status_code,
+                data=data if isinstance(data, dict) else {"value": data},
+                headers=hdrs,
+            )
+        except Exception as e:  # network error, bad path part
+            return WorkflowApiResponse(success=False, error=str(e))
+
+
+class WorkflowDefinitionsClient(_GraphBase):
+    """Save, read, share and delete graph workflow definitions."""
+
+    def list(
+        self,
+        kind: Optional[str] = None,
+        scope: Optional[str] = None,
+        q: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List definitions (and templates). `kind` is "graph" or "template"."""
+        return self._call(
+            "GET", "", params={"kind": kind, "scope": scope, "q": q, "limit": limit, "cursor": cursor}
+        )
+
+    def get(
+        self,
+        name: str,
+        version: Optional[int] = None,
+        owner_org: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Read a definition. `owner_org` reads a shared one, or "valyu" for a shipped one."""
+        try:
+            path = f"/{_segment(name)}"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call("GET", path, params={"version": version, "owner_org": owner_org})
+
+    def versions(self, name: str, owner_org: Optional[str] = None) -> WorkflowApiResponse:
+        """List the versions of one name."""
+        try:
+            path = f"/{_segment(name)}/versions"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call("GET", path, params={"owner_org": owner_org})
+
+    def validate(self, definition: Union[WorkflowDefinition, Dict[str, Any]]) -> WorkflowApiResponse:
+        """Compile a definition. Stores nothing. A bad definition is `success=True`
+        with `data["ok"] == False` and `data["errors"]`."""
+        return self._call("POST", "/validate", json={"definition": definition})
+
+    def save(
+        self,
+        definition: Union[WorkflowDefinition, Dict[str, Any]],
+        base_version: Optional[int] = None,
+        layout: Optional[Dict[str, Dict[str, float]]] = None,
+    ) -> WorkflowApiResponse:
+        """Save the next version of a definition (the server sets `version`).
+        `base_version` makes a lost race a 409 `workflow_definition.version_conflict`."""
+        return self._call(
+            "POST",
+            "",
+            json=_drop_none({"definition": definition, "base_version": base_version, "layout": layout}),
+        )
+
+    # `create` is the same call as `save`: the first save makes version 1.
+    create = save
+
+    def set_layout(
+        self,
+        name: str,
+        layout: Dict[str, Dict[str, float]],
+        version: Optional[int] = None,
+    ) -> WorkflowApiResponse:
+        """Change the editor positions of steps. Does not change the compile digest."""
+        try:
+            path = f"/{_segment(name)}/layout"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version}))
+
+    def fork(
+        self,
+        owner_org: str,
+        name: str,
+        version: int,
+        new_name: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Copy a shipped ("valyu") or forkable shared definition into your organisation as version 1."""
+        return self._call(
+            "POST",
+            "",
+            json=_drop_none(
+                {"forked_from": {"owner_org": owner_org, "name": name, "version": version}, "name": new_name}
+            ),
+        )
+
+    def share(
+        self,
+        name: str,
+        orgs: List[str],
+        forkable: Optional[bool] = None,
+    ) -> WorkflowApiResponse:
+        """Replace the list of organisations that can see and run a name. An empty list stops sharing."""
+        try:
+            path = f"/{_segment(name)}/sharing"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call("PUT", path, json=_drop_none({"orgs": orgs, "forkable": forkable}))
+
+    def delete(self, name: str) -> WorkflowApiResponse:
+        """Delete (soft) one of your own names. Past runs keep their own copy."""
+        try:
+            path = f"/{_segment(name)}"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call("DELETE", path)
+
+    def programs(self) -> WorkflowApiResponse:
+        """List the programs an output step can use."""
+        return self._call("GET", "/programs")
+
+
+class WorkflowRunsClient(_GraphBase):
+    """Start and manage runs of graph workflows."""
+
+    @staticmethod
+    def _run_body(
+        workflow: str,
+        inputs: Optional[Dict[str, Any]],
+        version: Optional[int],
+        owner_org: Optional[str],
+        modules: Optional[Dict[str, bool]],
+        tier: Optional[str],
+        name: Optional[str],
+        allow_publish: Optional[bool],
+        allow_ultrasearch: Optional[bool],
+        mcp_credentials: Optional[Dict[str, Dict[str, Any]]],
+        webhook_url: Optional[str],
+    ) -> Dict[str, Any]:
+        return _drop_none(
+            {
+                "workflow": workflow,
+                "version": version,
+                "owner_org": owner_org,
+                "inputs": inputs,
+                "modules": modules,
+                "tier": tier,
+                "name": name,
+                "allow_publish": allow_publish,
+                "allow_ultrasearch": allow_ultrasearch,
+                "mcp_credentials": mcp_credentials,
+                "webhook_url": webhook_url,
+            }
+        )
+
+    def estimate(
+        self,
+        workflow: str,
+        inputs: Optional[Dict[str, Any]] = None,
+        version: Optional[int] = None,
+        owner_org: Optional[str] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        tier: Optional[str] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+    ) -> WorkflowApiResponse:
+        """Estimate a run. Creates nothing. Inputs may be partial; a missing consent
+        is listed in `data["consents_needed"]`. The estimate is provisional."""
+        return self._call(
+            "POST",
+            "/runs/estimate",
+            json=self._run_body(
+                workflow, inputs, version, owner_org, modules, tier, None,
+                allow_publish, allow_ultrasearch, None, None,
+            ),
+        )
+
+    def start(
+        self,
+        workflow: str,
+        inputs: Optional[Dict[str, Any]] = None,
+        version: Optional[int] = None,
+        owner_org: Optional[str] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        tier: Optional[str] = None,
+        name: Optional[str] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+        mcp_credentials: Optional[Dict[str, Dict[str, Any]]] = None,
+        webhook_url: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Start a run. This reserves spend. `idempotency_key` (8 to 128 characters)
+        makes a repeat call return the same run."""
+        return self._call(
+            "POST",
+            "/runs",
+            json=self._run_body(
+                workflow, inputs, version, owner_org, modules, tier, name,
+                allow_publish, allow_ultrasearch, mcp_credentials, webhook_url,
+            ),
+            headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
+        )
+
+    def get(self, run_id: str) -> WorkflowApiResponse:
+        """Read a run. A completed run also has `outputs`."""
+        return self._with("GET", run_id, "")
+
+    def list(
+        self,
+        status: Optional[str] = None,
+        workflow: Optional[str] = None,
+        q: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List your runs (`limit` 1 to 100; follow `next_cursor`)."""
+        return self._call(
+            "GET", "/runs",
+            params={"status": status, "workflow": workflow, "q": q, "limit": limit, "cursor": cursor},
+        )
+
+    def cancel(self, run_id: str) -> WorkflowApiResponse:
+        """Cancel a run."""
+        return self._with("POST", run_id, "/cancel")
+
+    def retry(
+        self,
+        run_id: str,
+        steps: Optional[List[str]] = None,
+        items: Optional[Dict[str, List[str]]] = None,
+    ) -> WorkflowApiResponse:
+        """Retry failed steps, or failed items of for-each steps (`items`: step id to item keys).
+        This reserves spend."""
+        return self._with("POST", run_id, "/retry", json=_drop_none({"steps": steps, "items": items}))
+
+    def step_data(self, run_id: str, step: str, item: Optional[str] = None) -> WorkflowApiResponse:
+        """Read the data object of a done step (or of one item with `item`)."""
+        return self._with("GET", run_id, f"/steps/{{}}/data", seg=step, params={"item": item})
+
+    def step_report(
+        self, run_id: str, step: str, item: Optional[str] = None, version: Optional[int] = None
+    ) -> WorkflowApiResponse:
+        """Read the report of a done research step (or of one item; an earlier `version`)."""
+        return self._with(
+            "GET", run_id, f"/steps/{{}}/report", seg=step, params={"item": item, "version": version}
+        )
+
+    def step_items(
+        self, run_id: str, step: str, limit: Optional[int] = None, cursor: Optional[str] = None
+    ) -> WorkflowApiResponse:
+        """List the items of a for-each step (`limit` 1 to 100; follow `next_cursor`)."""
+        return self._with(
+            "GET", run_id, f"/steps/{{}}/items", seg=step, params={"limit": limit, "cursor": cursor}
+        )
+
+    def checkpoint(self, run_id: str, checkpoint_id: str) -> WorkflowApiResponse:
+        """Read a checkpoint: the reviewed outputs, the editable lists and the `revision`."""
+        return self._with("GET", run_id, "/checkpoints/{}", seg=checkpoint_id)
+
+    def approve_checkpoint(
+        self,
+        run_id: str,
+        checkpoint_id: str,
+        revision: int,
+        outputs: Optional[List[Dict[str, Any]]] = None,
+        context: Optional[List[Dict[str, Any]]] = None,
+        data: Optional[List[Dict[str, Any]]] = None,
+        note: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Send the review of a checkpoint and release it (POST .../confirm).
+
+        Args:
+            revision: The `revision` of the checkpoint you read.
+            outputs: Report edits: `{base: "<task_id>@<n>", report_markdown?, upload_id?}`.
+            context: Extra context: `{name, text?, upload_id?}`.
+            data: List edits: `{base, version_ref, rows}`. `base` is `<step>.output_data`, or the `ref` of the checkpoint read, unchanged. `rows` replace the whole list.
+            note: A note for the record.
+        """
+        return self._with(
+            "POST", run_id, "/checkpoints/{}/confirm", seg=checkpoint_id,
+            json=_drop_none(
+                {"revision": revision, "outputs": outputs, "context": context, "data": data, "note": note}
+            ),
+        )
+
+    def download_output(self, run_id: str, step: str) -> WorkflowFileResponse:
+        """Download the file an output step built."""
+        try:
+            url = self._url(f"/runs/{_segment(run_id)}/outputs/{_segment(step)}")
+            response = self._session.get(url)
+            if not response.ok:
+                try:
+                    body = response.json()
+                except Exception:
+                    body = {}
+                return WorkflowFileResponse(
+                    success=False,
+                    status_code=response.status_code,
+                    error=error_message(body if isinstance(body, dict) else {}, response.status_code),
+                    code=body.get("code") if isinstance(body, dict) else None,
+                )
+            disposition = response.headers.get("content-disposition", "")
+            filename = None
+            if 'filename="' in disposition:
+                filename = disposition.split('filename="', 1)[1].split('"', 1)[0]
+            return WorkflowFileResponse(
+                success=True,
+                status_code=response.status_code,
+                content=response.content,
+                content_type=response.headers.get("content-type"),
+                filename=filename,
+                sha256=response.headers.get("x-content-sha256"),
+            )
+        except Exception as e:
+            return WorkflowFileResponse(success=False, error=str(e))
+
+    def _with(
+        self,
+        method: str,
+        run_id: str,
+        tail: str,
+        *,
+        seg: Optional[str] = None,
+        json: Optional[Dict[str, Any]] = None,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> WorkflowApiResponse:
+        try:
+            tail = tail.replace("{}", _segment(seg)) if seg is not None else tail
+            path = f"/runs/{_segment(run_id)}{tail}"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call(method, path, json=json, params=params)
+
+
+def file_input(
+    path: str,
+    media_type: Optional[str] = None,
+    context: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Read a local file as the value of a `file` input of a run (base64, in the request).
+
+    About 6 MB of files in all fit one request. For a larger file use
+    `workflows.upload_file()` and pass the returned `{"upload_id": ...}` instead.
+    """
+    mt = media_type or mimetypes.guess_type(path)[0] or "application/octet-stream"
+    with open(path, "rb") as f:
+        raw = f.read()
+    value: Dict[str, Any] = {
+        "filename": os.path.basename(path),
+        "mediaType": mt,
+        "data": f"data:{mt};base64,{base64.b64encode(raw).decode('ascii')}",
+    }
+    if context:
+        value["context"] = context
+    return value

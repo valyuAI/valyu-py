@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.14.3
+
+- New graph workflows API: `workflows.definitions` and `workflows.runs`. Definitions: `list`, `get`, `versions`, `validate`, `save` (also `create`), `set_layout`, `fork`, `share`, `delete` and `programs`. Runs: `estimate`, `start`, `get`, `list`, `cancel`, `retry` (by step or by for-each item), `step_data`, `step_report`, `step_items`, `checkpoint`, `approve_checkpoint` and `download_output`. For file inputs: `workflows.sign_upload()`, `workflows.upload_file()` and `workflows.file_input()`. Each method returns a `WorkflowApiResponse` with `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`.
+- New exported types: `WorkflowApiResponse`, `WorkflowFileResponse`, `WorkflowDefinition`, `WorkflowStep`, `WorkflowStepBinding`, `WorkflowStepSettings`, `WorkflowCustomAgent` and `WorkflowForEach`. All methods also take plain dicts.
+- Deprecated: the task template methods `workflows.list()`, `get()`, `versions()`, `preview()`, `create()`, `update()` and `delete()`. They keep working and emit a `DeprecationWarning` that names the new method. There is no removal date yet.
+- The new workflows API is not on production until the release is announced.
+
 ## 2.14.2
 
 - DeepResearch: new `tools.ultrasearch` option on `deepresearch.create()`. Pass `True` for the default spend cap, or `{"max_usd": <number greater than 0>}` to set the cap in USD. It works in `heavy` and `max` modes only. It is refused on a backtest task. The SDK sends only `tools.ultrasearch`, and only when you set it. A non-positive or non-finite `max_usd` returns an error response before any request is sent. New exported `UltrasearchConfig` type in `valyu.types`.

@@ -250,6 +250,23 @@ result = valyu.batch.wait_for_completion(
 
 ### Workflows
 
+Graph workflows: save a definition (typed inputs and a graph of research, verify, output, checkpoint and publish steps), then run it.
+
+```python
+check = valyu.workflows.definitions.validate(definition)   # compiles; stores nothing
+valyu.workflows.definitions.save(definition)               # next version of the name
+
+est = valyu.workflows.runs.estimate("deal-screen", inputs={"brand": "Acme"})
+run = valyu.workflows.runs.start("deal-screen", inputs={"brand": "Acme"}, tier="standard")
+status = valyu.workflows.runs.get(run.data["run_id"])
+```
+
+Every method returns a `WorkflowApiResponse` (`success`, `data`, and on failure `error`, `code`, `fields`, `details`). Run pricing is provisional and may change.
+
+#### Task templates (deprecated)
+
+The task template methods below keep working and emit a `DeprecationWarning`. Use the graph workflows above.
+
 Templated DeepResearch starting points - curated by Valyu or created by your org - with typed `{variable}` placeholders and version history.
 
 ```python
