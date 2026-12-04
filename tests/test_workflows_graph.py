@@ -32,6 +32,13 @@ def _last(session):
 
 
 class DefinitionsTests(unittest.TestCase):
+    def test_list_defaults_to_graph_and_can_be_overridden(self):
+        c, s = _client(body={"workflows": []})
+        c.definitions.list()
+        self.assertEqual(_last(s)[2]["params"], {"kind": "graph"})
+        c.definitions.list(kind="template", limit=5)
+        self.assertEqual(_last(s)[2]["params"], {"kind": "template", "limit": 5})
+
     def test_list_sends_filters(self):
         c, s = _client(body={"workflows": []})
         r = c.definitions.list(kind="graph", q="deal", limit=5)

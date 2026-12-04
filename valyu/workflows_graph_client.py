@@ -95,13 +95,15 @@ class WorkflowDefinitionsClient(_GraphBase):
 
     def list(
         self,
-        kind: Optional[str] = None,
+        kind: Optional[str] = "graph",
         scope: Optional[str] = None,
         q: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> WorkflowApiResponse:
-        """List definitions (and templates). `kind` is "graph" or "template"."""
+        """List graph definitions. `kind` is "graph" (the default) or "template".
+        The API returns only the older template list when `kind` is missing, so the
+        SDK sends "graph" unless you pass another value. `limit` applies to both."""
         return self._call(
             "GET", "", params={"kind": kind, "scope": scope, "q": q, "limit": limit, "cursor": cursor}
         )
