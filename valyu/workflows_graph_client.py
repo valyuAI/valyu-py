@@ -103,7 +103,8 @@ class WorkflowDefinitionsClient(_GraphBase):
     ) -> WorkflowApiResponse:
         """List graph definitions. `kind` is "graph" (the default) or "template".
         The API returns only the older template list when `kind` is missing, so the
-        SDK sends "graph" unless you pass another value. `limit` applies to both."""
+        SDK sends "graph" unless you pass another value. `limit` cuts the template list only. With
+        kind="graph", the API returns all graph rows and `next_cursor` is always None."""
         return self._call(
             "GET", "", params={"kind": kind, "scope": scope, "q": q, "limit": limit, "cursor": cursor}
         )
