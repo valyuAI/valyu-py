@@ -290,6 +290,7 @@ class WorkflowDefinition(TypedDict, total=False):
     steps: Dict[str, WorkflowStep]
     outputs: List[Union[str, Dict[str, str]]]
     catalogue: Dict[str, Any]
+    client_data: Dict[str, Any]  # your own JSON object. The server keeps it and returns it as it is.
 
 
 class WorkflowEstimate(TypedDict, total=False):

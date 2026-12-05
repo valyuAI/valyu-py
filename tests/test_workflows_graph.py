@@ -71,6 +71,12 @@ class DefinitionsTests(unittest.TestCase):
         c.definitions.save({"name": "a"})
         self.assertEqual(_last(s)[2]["json"], {"definition": {"name": "a"}})
 
+    def test_save_passes_client_data_through(self):
+        c, s = _client()
+        d = {"name": "a", "client_data": {"ui": {"color": "blue"}}}
+        c.definitions.save(d)
+        self.assertEqual(_last(s)[2]["json"], {"definition": d})
+
     def test_fork_body(self):
         c, s = _client()
         c.definitions.fork("valyu", "consumer-health-diligence", 2, new_name="mine")

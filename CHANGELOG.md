@@ -4,6 +4,7 @@
 
 - New graph workflows API: `workflows.definitions` and `workflows.runs`. Definitions: `list`, `get`, `versions`, `validate`, `save` (also `create`), `set_layout`, `fork`, `share`, `delete` and `programs`. Runs: `estimate`, `start`, `get`, `wait` (poll until the run ends or waits at a checkpoint), `list`, `cancel`, `retry` (by step or by for-each item), `step_data`, `step_report`, `step_items`, `get_checkpoint`, `approve_checkpoint` and `download_output`. For file inputs: `workflows.sign_upload()`, `workflows.upload_file()` and `workflows.file_input()`. Each method returns a `WorkflowApiResponse` with `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its code, step and path, for example `ref_old_form (step F1, path steps.F1.inputs.0)`.
 - New exported types: `WorkflowApiResponse`, `WorkflowFileResponse`, `WorkflowDefinition`, `WorkflowStep`, `WorkflowStepBinding`, `WorkflowStepSettings`, `WorkflowCustomAgent`, `WorkflowForEach`, `WorkflowIssue`, `WorkflowRunStatus` and `WorkflowStepStatus`. All methods also take plain dicts.
+- `WorkflowDefinition` has an optional `client_data` object. The SDK sends and returns it as it is.
 - Deprecated: the task template methods `workflows.list()`, `get()`, `versions()`, `preview()`, `create()`, `update()` and `delete()`. They keep working and emit a `DeprecationWarning` that names the new method. There is no removal date yet.
 - The new workflows API is not on production until the release is announced.
 

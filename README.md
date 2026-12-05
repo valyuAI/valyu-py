@@ -301,6 +301,8 @@ if state.data["status"] == "completed":
     open("brief.docx", "wb").write(brief.content)
 ```
 
+A definition can hold `client_data`, a JSON object of your own, at most 16,384 bytes. The server keeps it and returns it as it is, on save, get and fork.
+
 Every method returns a `WorkflowApiResponse`: `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its `step` and `path`. A failed call does not raise. Run statuses are `queued`, `running`, `awaiting_input`, `completed`, `failed` and `cancelled`. Prices are provisional and can change.
 
 #### Task templates (deprecated)
