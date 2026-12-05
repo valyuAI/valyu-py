@@ -70,6 +70,8 @@ from .types.workflows import (
     WorkflowCustomAgent,
     WorkflowForEach,
     WorkflowIssue,
+    WorkflowEstimate,
+    WorkflowRunCost,
     WorkflowRunStatus,
     WorkflowStepStatus,
 )
@@ -149,6 +151,8 @@ __all__ = [
     "WorkflowCustomAgent",
     "WorkflowForEach",
     "WorkflowIssue",
+    "WorkflowEstimate",
+    "WorkflowRunCost",
     "WorkflowRunStatus",
     "WorkflowStepStatus",
     "Valyu",

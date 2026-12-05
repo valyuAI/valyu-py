@@ -306,7 +306,7 @@ class WorkflowRunsClient(_GraphBase):
     ) -> WorkflowApiResponse:
         """Estimate a run. Creates nothing. Inputs may be partial; a missing consent
         is listed in `data["consents_needed"]`. `data["estimate"]` has `currency`
-        (credits), `min` and `max`. The estimate is provisional."""
+        (credits), `min` and `max`, and `usd` (`min` and `max`, on a newer server). The estimate is provisional."""
         return self._call(
             "POST",
             "/runs/estimate",
@@ -348,7 +348,7 @@ class WorkflowRunsClient(_GraphBase):
     def get(self, run_id: str) -> WorkflowApiResponse:
         """Read a run. `data["status"]` is queued, running, awaiting_input, completed,
         failed or cancelled. `data["pending_checkpoints"]` lists each checkpoint that
-        waits for you. A completed run also has `outputs`."""
+        waits for you. `data["cost"]` gives USD and credits. A completed run also has `outputs`."""
         return self._with("GET", run_id, "")
 
     def wait(

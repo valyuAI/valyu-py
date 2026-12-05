@@ -275,7 +275,7 @@ for issue in check.data["errors"]:
 #    "workflow_definition.invalid" and `error` lists each issue with its step and path.
 saved = wf.definitions.save(definition)
 
-# 3. Estimate (free). `inputs` can be partial. The price is in credits and is provisional.
+# 3. Estimate (free). `inputs` can be partial. The estimate gives credits (`min`, `max`) and USD (`usd.min`, `usd.max`). It is provisional.
 est = wf.runs.estimate("company-brief", inputs={"company": "Acme"}, tier="fast")
 print(est.data["estimate"], est.data["consents_needed"])
 

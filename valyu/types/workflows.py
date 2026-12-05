@@ -292,6 +292,29 @@ class WorkflowDefinition(TypedDict, total=False):
     catalogue: Dict[str, Any]
 
 
+class WorkflowEstimate(TypedDict, total=False):
+    """`data["estimate"]` of `runs.estimate()`. It gives credits (`min`, `max`) and USD
+    (`usd`). `usd` is absent on an older server. The numbers are provisional."""
+
+    currency: str
+    min: float
+    max: float
+    usd: Dict[str, float]  # {"min": ..., "max": ...}
+    stub: bool
+    note: str
+
+
+class WorkflowRunCost(TypedDict, total=False):
+    """`data["cost"]` of a run. It gives USD and credits. The credit fields are absent on an older server."""
+
+    children_usd: float
+    children_credits: float
+    workflow_charge: Dict[str, Any]  # {"label", "usd", "credits"?, "provisional"?}
+    edits: Dict[str, Any]
+    total_usd: float
+    total_credits: float
+
+
 class WorkflowApiResponse(BaseModel):
     """Result of a graph workflow call.
 
