@@ -428,9 +428,6 @@ class WorkflowRunsClient(_GraphBase):
         """Read a checkpoint: the reviewed outputs, the editable lists and the `revision`."""
         return self._with("GET", run_id, "/checkpoints/{}", seg=checkpoint_id)
 
-    # Older name of `get_checkpoint`.
-    checkpoint = get_checkpoint
-
     def approve_checkpoint(
         self,
         run_id: str,

@@ -180,11 +180,9 @@ class RunsTests(unittest.TestCase):
         self.assertEqual(r.data["status"], "running")
         self.assertEqual(s.request.call_count, 1)
 
-    def test_get_checkpoint_and_its_old_name(self):
+    def test_get_checkpoint(self):
         c, s = _client()
         c.runs.get_checkpoint("r1", "C1")
-        self.assertTrue(_last(s)[1].endswith("/runs/r1/checkpoints/C1"))
-        c.runs.checkpoint("r1", "C1")
         self.assertTrue(_last(s)[1].endswith("/runs/r1/checkpoints/C1"))
 
     def test_start_body_and_idempotency_header(self):
@@ -229,7 +227,7 @@ class RunsTests(unittest.TestCase):
             (lambda: c.runs.step_data("r1", "R1", item="Acme"), "GET", f"{base}/r1/steps/R1/data", None),
             (lambda: c.runs.step_report("r1", "R1", version=2), "GET", f"{base}/r1/steps/R1/report", None),
             (lambda: c.runs.step_items("r1", "R2", limit=10), "GET", f"{base}/r1/steps/R2/items", None),
-            (lambda: c.runs.checkpoint("r1", "C"), "GET", f"{base}/r1/checkpoints/C", None),
+            (lambda: c.runs.get_checkpoint("r1", "C"), "GET", f"{base}/r1/checkpoints/C", None),
         ]
         for call, method, url, body in cases:
             call()
