@@ -6,17 +6,20 @@ A definition is data: typed inputs, optional modules and a graph of steps
 
     client.workflows.definitions   save / validate / list / get / versions /
                                    fork / share / delete / programs
-    client.workflows.runs          estimate / start / get / list / cancel / retry /
+    client.workflows.runs          estimate / start / get / wait / list / cancel / retry /
                                    step_data / step_report / step_items /
-                                   checkpoint / approve_checkpoint / download_output
+                                   get_checkpoint / approve_checkpoint / download_output
     client.workflows.sign_upload   sign a large file upload for a file input
 
 Every method returns a `WorkflowApiResponse` (never raises for an API error).
+On failure, `error` holds the message, the error code, and each issue with its
+code, step and path. `code`, `fields` and `details` hold the raw error body.
 """
 
 import base64
 import mimetypes
 import os
+import time
 from typing import Any, Dict, List, Optional, Union
 
 from valyu._errors import error_message
@@ -25,6 +28,9 @@ from valyu.types.workflows import (
     WorkflowDefinition,
     WorkflowFileResponse,
 )
+
+
+_RUN_ENDED = ("completed", "failed", "cancelled")
 
 
 def _drop_none(d: Dict[str, Any]) -> Dict[str, Any]:
@@ -36,6 +42,53 @@ def _segment(value: str) -> str:
     if not isinstance(value, str) or not value or "/" in value or "?" in value or "#" in value:
         raise ValueError(f"invalid path segment: {value!r}")
     return value
+
+
+_MAX_ISSUES_IN_MESSAGE = 10
+
+
+def _issue_text(item: Any) -> str:
+    """One compile issue or field problem as one line: `code (step S, path a.b): message`."""
+    if not isinstance(item, dict):
+        return str(item)
+    code = item.get("code")
+    where = []
+    if item.get("step"):
+        where.append(f"step {item['step']}")
+    path = item.get("path")
+    if isinstance(path, list) and path:
+        where.append("path " + ".".join(str(x) for x in path))
+    elif item.get("field"):
+        where.append(f"field {item['field']}")
+    message = item.get("message") or ""
+    head = f"{code} ({', '.join(where)})" if code and where else (code or ", ".join(where))
+    return f"{head}: {message}" if head and message else (head or message)
+
+
+def workflow_error_message(body: Dict[str, Any], status_code: int) -> str:
+    """Build the `error` text of a failed call.
+
+    The text holds the server message, the error code, and each issue with its
+    code, step and path, so a caller can fix a definition from the text alone.
+    The same data stays in `code`, `fields` and `details` of the response.
+    """
+    base = error_message(body, status_code)
+    code = body.get("code") if isinstance(body.get("code"), str) else None
+    lines: List[str] = []
+    details = body.get("details") if isinstance(body.get("details"), dict) else {}
+    for key in ("errors", "invalid_orgs"):
+        for item in details.get(key) or []:
+            lines.append(_issue_text(item))
+    for item in body.get("fields") or []:
+        lines.append(_issue_text(item))
+    if "latest_version" in details:
+        lines.append(f"latest_version {details['latest_version']}")
+    extra = len(lines) - _MAX_ISSUES_IN_MESSAGE
+    lines = lines[:_MAX_ISSUES_IN_MESSAGE]
+    if extra > 0:
+        lines.append(f"and {extra} more (see `details`)")
+    text = f"{base} [{code}]" if code and code not in base else base
+    return f"{text}: {'; '.join(lines)}" if lines else text
 
 
 class _GraphBase:
@@ -74,7 +127,7 @@ class _GraphBase:
                 return WorkflowApiResponse(
                     success=False,
                     status_code=response.status_code,
-                    error=error_message(body, response.status_code),
+                    error=workflow_error_message(body, response.status_code),
                     code=body.get("code") if isinstance(body.get("code"), str) else None,
                     fields=body.get("fields") if isinstance(body.get("fields"), list) else None,
                     details=body.get("details") if isinstance(body.get("details"), dict) else None,
@@ -252,7 +305,8 @@ class WorkflowRunsClient(_GraphBase):
         allow_ultrasearch: Optional[bool] = None,
     ) -> WorkflowApiResponse:
         """Estimate a run. Creates nothing. Inputs may be partial; a missing consent
-        is listed in `data["consents_needed"]`. The estimate is provisional."""
+        is listed in `data["consents_needed"]`. `data["estimate"]` has `currency`
+        (credits), `min` and `max`. The estimate is provisional."""
         return self._call(
             "POST",
             "/runs/estimate",
@@ -277,8 +331,10 @@ class WorkflowRunsClient(_GraphBase):
         webhook_url: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> WorkflowApiResponse:
-        """Start a run. This reserves spend. `idempotency_key` (8 to 128 characters)
-        makes a repeat call return the same run."""
+        """Start a run. This reserves spend. `workflow` is the name of a definition, or
+        `<owner>/<name>`. `idempotency_key` (8 to 128 characters) makes a repeat call
+        return the same run. A step with paid Ultrasearch needs `allow_ultrasearch=True`.
+        A shared definition that can publish needs `allow_publish=True`."""
         return self._call(
             "POST",
             "/runs",
@@ -290,8 +346,35 @@ class WorkflowRunsClient(_GraphBase):
         )
 
     def get(self, run_id: str) -> WorkflowApiResponse:
-        """Read a run. A completed run also has `outputs`."""
+        """Read a run. `data["status"]` is queued, running, awaiting_input, completed,
+        failed or cancelled. `data["pending_checkpoints"]` lists each checkpoint that
+        waits for you. A completed run also has `outputs`."""
         return self._with("GET", run_id, "")
+
+    def wait(
+        self,
+        run_id: str,
+        timeout: float = 3600.0,
+        interval: float = 5.0,
+        stop_at_checkpoint: bool = True,
+    ) -> WorkflowApiResponse:
+        """Poll `get()` until the run ends, or until it waits at a checkpoint.
+
+        Stops when the status is completed, failed or cancelled, or awaiting_input
+        (when `stop_at_checkpoint` is true), or when a call fails. After `timeout`
+        seconds it returns the last response: read `data["status"]`.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            response = self.get(run_id)
+            if not response.success:
+                return response
+            status = (response.data or {}).get("status")
+            if status in _RUN_ENDED or (stop_at_checkpoint and status == "awaiting_input"):
+                return response
+            if time.monotonic() + interval > deadline:
+                return response
+            time.sleep(interval)
 
     def list(
         self,
@@ -323,14 +406,14 @@ class WorkflowRunsClient(_GraphBase):
 
     def step_data(self, run_id: str, step: str, item: Optional[str] = None) -> WorkflowApiResponse:
         """Read the data object of a done step (or of one item with `item`)."""
-        return self._with("GET", run_id, f"/steps/{{}}/data", seg=step, params={"item": item})
+        return self._with("GET", run_id, "/steps/{}/data", seg=step, params={"item": item})
 
     def step_report(
         self, run_id: str, step: str, item: Optional[str] = None, version: Optional[int] = None
     ) -> WorkflowApiResponse:
         """Read the report of a done research step (or of one item; an earlier `version`)."""
         return self._with(
-            "GET", run_id, f"/steps/{{}}/report", seg=step, params={"item": item, "version": version}
+            "GET", run_id, "/steps/{}/report", seg=step, params={"item": item, "version": version}
         )
 
     def step_items(
@@ -338,12 +421,15 @@ class WorkflowRunsClient(_GraphBase):
     ) -> WorkflowApiResponse:
         """List the items of a for-each step (`limit` 1 to 100; follow `next_cursor`)."""
         return self._with(
-            "GET", run_id, f"/steps/{{}}/items", seg=step, params={"limit": limit, "cursor": cursor}
+            "GET", run_id, "/steps/{}/items", seg=step, params={"limit": limit, "cursor": cursor}
         )
 
-    def checkpoint(self, run_id: str, checkpoint_id: str) -> WorkflowApiResponse:
+    def get_checkpoint(self, run_id: str, checkpoint_id: str) -> WorkflowApiResponse:
         """Read a checkpoint: the reviewed outputs, the editable lists and the `revision`."""
         return self._with("GET", run_id, "/checkpoints/{}", seg=checkpoint_id)
+
+    # Older name of `get_checkpoint`.
+    checkpoint = get_checkpoint
 
     def approve_checkpoint(
         self,
@@ -384,8 +470,8 @@ class WorkflowRunsClient(_GraphBase):
                 return WorkflowFileResponse(
                     success=False,
                     status_code=response.status_code,
-                    error=error_message(body if isinstance(body, dict) else {}, response.status_code),
-                    code=body.get("code") if isinstance(body, dict) else None,
+                    error=workflow_error_message(body if isinstance(body, dict) else {}, response.status_code),
+                    code=body.get("code") if isinstance(body, dict) and isinstance(body.get("code"), str) else None,
                 )
             disposition = response.headers.get("content-disposition", "")
             filename = None

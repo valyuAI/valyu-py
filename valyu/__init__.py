@@ -69,6 +69,9 @@ from .types.workflows import (
     WorkflowStepSettings,
     WorkflowCustomAgent,
     WorkflowForEach,
+    WorkflowIssue,
+    WorkflowRunStatus,
+    WorkflowStepStatus,
 )
 from .types.rate_limit import RateLimitDetail, RateLimitInfo
 from .types.warning import ResponseWarning
@@ -145,6 +148,9 @@ __all__ = [
     "WorkflowStepSettings",
     "WorkflowCustomAgent",
     "WorkflowForEach",
+    "WorkflowIssue",
+    "WorkflowRunStatus",
+    "WorkflowStepStatus",
     "Valyu",
     "AsyncValyu",
     "OpenAIProvider",

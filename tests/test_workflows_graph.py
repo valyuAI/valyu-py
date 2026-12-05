@@ -4,6 +4,7 @@ bodies and error shape. The session is stubbed, so no network is used.
 """
 
 import unittest
+import unittest.mock
 import warnings
 from unittest.mock import MagicMock
 
@@ -115,7 +116,77 @@ class DefinitionsTests(unittest.TestCase):
         self.assertEqual(r.fields[0]["field"], "base_version")
 
 
+    def test_invalid_definition_error_names_code_step_and_path(self):
+        issue = {
+            "severity": "error",
+            "code": "ref_old_form",
+            "step": "F1",
+            "path": ["steps", "F1", "inputs", "0"],
+            "message": 'use "C1.R1.report"',
+        }
+        body = {
+            "error": "The workflow definition does not compile; see `errors`",
+            "code": "workflow_definition.invalid",
+            "details": {"errors": [issue], "warnings": []},
+        }
+        c, _ = _client(ok=False, status=422, body=body)
+        r = c.definitions.save({"name": "a"})
+        self.assertEqual(r.code, "workflow_definition.invalid")
+        self.assertEqual(r.details["errors"][0], issue)
+        self.assertIn("[workflow_definition.invalid]", r.error)
+        self.assertIn("ref_old_form (step F1, path steps.F1.inputs.0)", r.error)
+        self.assertIn('use "C1.R1.report"', r.error)
+
+    def test_error_text_lists_fields_and_version_conflict(self):
+        body = {
+            "error": "bad",
+            "code": "request.invalid",
+            "fields": [{"field": "tier", "message": "must be fast, standard or heavy"}],
+            "details": {"latest_version": 4},
+        }
+        c, _ = _client(ok=False, status=400, body=body)
+        r = c.runs.start("w", tier="x")
+        self.assertIn("field tier: must be fast, standard or heavy", r.error)
+        self.assertIn("latest_version 4", r.error)
+
+    def test_error_text_is_capped(self):
+        issues = [{"code": f"c{i}", "message": "m"} for i in range(25)]
+        c, _ = _client(ok=False, status=422, body={"error": "x", "code": "y", "details": {"errors": issues}})
+        r = c.definitions.save({"name": "a"})
+        self.assertIn("and 15 more (see `details`)", r.error)
+        self.assertEqual(len(r.details["errors"]), 25)
+
+
 class RunsTests(unittest.TestCase):
+    def test_wait_stops_at_checkpoint_and_at_the_end(self):
+        c, s = _client()
+        s.request.return_value.json.side_effect = [
+            {"status": "running"},
+            {"status": "awaiting_input", "pending_checkpoints": [{"id": "C1", "revision": 0}]},
+        ]
+        with unittest.mock.patch("valyu.workflows_graph_client.time.sleep") as sleep:
+            r = c.runs.wait("r1", interval=0.01)
+        self.assertEqual(r.data["status"], "awaiting_input")
+        sleep.assert_called_once()
+        s.request.return_value.json.side_effect = [{"status": "awaiting_input"}, {"status": "completed"}]
+        r = c.runs.wait("r1", stop_at_checkpoint=False, interval=0.01)
+        self.assertEqual(r.data["status"], "completed")
+
+    def test_wait_returns_a_failed_call_and_honours_the_timeout(self):
+        c, _ = _client(ok=False, status=404, body={"error": "no", "code": "workflow_run.not_found"})
+        self.assertFalse(c.runs.wait("r1").success)
+        c, s = _client(body={"status": "running"})
+        r = c.runs.wait("r1", timeout=0.0, interval=1.0)
+        self.assertEqual(r.data["status"], "running")
+        self.assertEqual(s.request.call_count, 1)
+
+    def test_get_checkpoint_and_its_old_name(self):
+        c, s = _client()
+        c.runs.get_checkpoint("r1", "C1")
+        self.assertTrue(_last(s)[1].endswith("/runs/r1/checkpoints/C1"))
+        c.runs.checkpoint("r1", "C1")
+        self.assertTrue(_last(s)[1].endswith("/runs/r1/checkpoints/C1"))
+
     def test_start_body_and_idempotency_header(self):
         c, s = _client(status=202, body={"run_id": "wfr_1"})
         r = c.runs.start(

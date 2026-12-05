@@ -170,7 +170,25 @@ class WorkflowDeleteResponse(BaseModel):
 
 WorkflowTier = Literal["fast", "standard", "heavy"]
 WorkflowStepMode = Literal["fast", "standard", "heavy", "max"]
-WorkflowRunStatus = str  # e.g. queued, running, awaiting_input, completed, failed, cancelled
+WorkflowRunStatus = Literal["queued", "running", "awaiting_input", "completed", "failed", "cancelled"]
+WorkflowStepStatus = Literal[
+    "pending", "ready", "dispatching", "running", "qa", "done", "failed", "blocked", "awaiting_input", "skipped"
+]
+WorkflowStepKind = Literal["research", "verify", "output", "qa_gate", "checkpoint", "publish"]
+WorkflowOutputType = Literal["xlsx", "csv", "docx", "pptx", "html", "json", "md"]
+
+
+class WorkflowIssue(TypedDict, total=False):
+    """One compile issue, as in `errors` and `warnings` of `definitions.validate()` and in
+    `details["errors"]` of a refused save (422 `workflow_definition.invalid`).
+    `step` and `path` are set where they apply, for example `["steps", "R1", "query"]`."""
+
+    severity: Literal["error", "warning"]
+    code: str
+    message: str
+    step: str
+    path: List[Union[str, int]]
+    field: str
 
 
 # A research step input. "from" is `<step>.report`, `<step>.output_data`,
@@ -226,25 +244,36 @@ class WorkflowStepSettings(TypedDict, total=False):
 
 class WorkflowStep(TypedDict, total=False):
     """One step. `kind` is research, verify, output, qa_gate, checkpoint or publish.
-    Other fields depend on the kind (query, mode, inputs, settings, output_schema,
-    for_each, type, program, instructions, reviews, visibility, ...)."""
+    Other fields depend on the kind. The server refuses a field that the kind does not
+    have, and names it in the issue `path`."""
 
-    kind: str
+    kind: WorkflowStepKind
     when: str
     after: List[str]
     description: str
     query: str
+    research_strategy: str
+    report_format: str
     mode: WorkflowStepMode
+    owns: List[str]
+    mentions: List[str]
+    outline_pins: List[str]
+    output_formats: List[Any]  # a workflow of ONE step only
+    deliverables: List[Dict[str, Any]]  # a workflow of ONE step only
+    deliverables_template: bool
     inputs: List[Any]
     settings: WorkflowStepSettings
     output_schema: Dict[str, Any]
     list_check: Union[bool, Dict[str, str]]
     for_each: WorkflowForEach
     attach_inputs: List[str]
-    type: str
-    program: str
-    instructions: str
-    reviews: List[str]
+    type: WorkflowOutputType  # output step: the file type
+    program: str  # output step: "agent" or "fixed:<name>@<version>"
+    instructions: str  # output step, program "agent" only
+    tables: Dict[str, Union[Literal["all"], List[str]]]  # output step, program "agent": per `<step>.research_data` ref
+    brand_collection_id: str
+    checks: List[str]  # qa_gate step
+    reviews: List[str]  # checkpoint step
     visibility: str
     tier: WorkflowTier
     readthrough: bool
