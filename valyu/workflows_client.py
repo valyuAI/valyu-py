@@ -1,13 +1,25 @@
 """
 Workflows Client for Valyu SDK
 
-Workflows are templated DeepResearch starting points — Valyu-curated or
-created by your org — with typed {variable} placeholders and version history.
-Run one by passing workflow_id (the slug) to deepresearch.create().
+Two APIs share the /workflows root:
+
+- Graph workflows (new): `client.workflows.definitions` and
+  `client.workflows.runs`. See valyu/workflows_graph_client.py.
+- Task templates (DEPRECATED): the methods list, get, versions, preview, create,
+  update and delete on this client. They keep working and emit a
+  DeprecationWarning. Task templates were DeepResearch starting points with
+  typed {variable} placeholders; you ran one by passing workflow_id to
+  deepresearch.create().
 """
 
+import warnings
 from typing import Optional, List, Dict, Any, Literal
 from valyu._errors import error_message
+from valyu.workflows_graph_client import (
+    WorkflowDefinitionsClient,
+    WorkflowRunsClient,
+    file_input,
+)
 from valyu.types.workflows import (
     Workflow,
     WorkflowDeleteResponse,
@@ -27,6 +39,17 @@ class WorkflowsClient:
         self._base_url = parent.base_url
         self._headers = parent.headers
         self._session = parent._session
+        self.definitions = WorkflowDefinitionsClient(parent)
+        self.runs = WorkflowRunsClient(parent)
+
+    @staticmethod
+    def _deprecated(old: str, new: str) -> None:
+        warnings.warn(
+            f"workflows.{old}() uses the deprecated task template API. "
+            f"Use {new} instead.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
 
     @staticmethod
     def _error_message(data: Dict[str, Any], status_code: int) -> str:
@@ -56,6 +79,7 @@ class WorkflowsClient:
         Returns:
             WorkflowsListResponse with workflows, total, and available verticals
         """
+        self._deprecated("list", "workflows.definitions.list()")
         try:
             params: Dict[str, Any] = {}
             if vertical:
@@ -104,6 +128,7 @@ class WorkflowsClient:
         Returns:
             WorkflowResponse with the full workflow detail
         """
+        self._deprecated("get", "workflows.definitions.get()")
         try:
             params: Dict[str, Any] = {}
             if version is not None:
@@ -136,6 +161,7 @@ class WorkflowsClient:
         Returns:
             WorkflowVersionsResponse with version summaries (newest first)
         """
+        self._deprecated("versions", "workflows.definitions.versions()")
         try:
             response = self._session.get(
                 f"{self._base_url}/workflows/{slug}/versions",
@@ -173,6 +199,7 @@ class WorkflowsClient:
         Returns:
             WorkflowPreviewResponse with the resolved template
         """
+        self._deprecated("preview", "workflows.runs.estimate()")
         try:
             payload: Dict[str, Any] = {}
             if workflow_params is not None:
@@ -228,6 +255,7 @@ class WorkflowsClient:
         Returns:
             WorkflowResponse with the created workflow detail
         """
+        self._deprecated("create", "workflows.definitions.save()")
         try:
             payload: Dict[str, Any] = {
                 "slug": slug,
@@ -295,6 +323,7 @@ class WorkflowsClient:
         Returns:
             WorkflowResponse with the updated workflow detail
         """
+        self._deprecated("update", "workflows.definitions.save()")
         try:
             payload: Dict[str, Any] = {}
             if title is not None:
@@ -341,6 +370,7 @@ class WorkflowsClient:
         Returns:
             WorkflowDeleteResponse with the deletion timestamp
         """
+        self._deprecated("delete", "workflows.definitions.delete()")
         try:
             response = self._session.delete(
                 f"{self._base_url}/workflows/{slug}",
@@ -358,3 +388,43 @@ class WorkflowsClient:
 
         except Exception as e:
             return WorkflowDeleteResponse(success=False, error=str(e))
+
+    def sign_upload(self, filename: str, media_type: str, size: int):
+        """
+        Sign an upload URL for a large `file` input (a file over about 3 MB).
+
+        Send the bytes with a PUT to the returned `url`, with the returned
+        `headers` exactly as given, then pass `{"upload_id": ...}` as the input
+        value in `runs.start()`. Returns a `WorkflowApiResponse`.
+        """
+        return self.runs._call(
+            "POST", "/uploads",
+            json={"filename": filename, "media_type": media_type, "size": size},
+        )
+
+    def upload_file(self, path: str, media_type: Optional[str] = None):
+        """Sign an upload, PUT the file, and return the `WorkflowApiResponse` of the
+        sign call. On success, use `{"upload_id": response.data["upload_id"]}` as the input value."""
+        import mimetypes
+        import os
+        import requests
+
+        mt = media_type or mimetypes.guess_type(path)[0] or "application/octet-stream"
+        signed = self.sign_upload(os.path.basename(path), mt, os.path.getsize(path))
+        if not signed.success or not signed.data:
+            return signed
+        try:
+            with open(path, "rb") as f:
+                # A plain request: the signed URL carries its own authorisation.
+                put = requests.put(
+                    signed.data["url"], data=f, headers=signed.data.get("headers") or {}
+                )
+            if not put.ok:
+                signed.success = False
+                signed.error = f"Upload failed: HTTP {put.status_code}"
+        except Exception as e:
+            signed.success = False
+            signed.error = str(e)
+        return signed
+
+    file_input = staticmethod(file_input)

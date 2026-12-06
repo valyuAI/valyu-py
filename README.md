@@ -250,6 +250,65 @@ result = valyu.batch.wait_for_completion(
 
 ### Workflows
 
+Graph workflows: a definition is data. It holds inputs and a graph of steps. The step kinds are research, verify, output, checkpoint, qa_gate and publish. Compile the definition, save it, then run it.
+
+```python
+definition = {
+    "name": "company-brief",
+    "inputs": {"company": {"type": "string", "max_length": 120}},
+    "steps": {
+        "R1": {"kind": "research", "mode": "fast", "query": "Profile {{inputs.company}}: business, owners, risks."},
+        "C1": {"kind": "checkpoint", "reviews": ["R1.report"]},
+        "F1": {"kind": "output", "type": "docx", "program": "agent",
+               "instructions": "A one-page brief. Plain tone.", "inputs": ["C1.R1.report"]},
+    },
+    "outputs": ["C1.R1.report", "F1.file"],
+}
+wf = valyu.workflows
+
+# 1. Validate (free). A definition that does not compile gives ok=False, not an error.
+check = wf.definitions.validate(definition)
+for issue in check.data["errors"]:
+    print(issue["code"], issue.get("step"), issue.get("path"), issue["message"])
+
+# 2. Save the next version of the name. A refused save has code
+#    "workflow_definition.invalid" and `error` lists each issue with its step and path.
+saved = wf.definitions.save(definition)
+
+# 3. Estimate (free). `inputs` can be partial. The estimate gives credits (`min`, `max`) and USD (`usd.min`, `usd.max`). It is provisional.
+est = wf.runs.estimate("company-brief", inputs={"company": "Acme"}, tier="fast")
+print(est.data["estimate"], est.data["consents_needed"])
+
+# 4. Start a run. This reserves spend. A repeat with the same key gives the same run.
+run = wf.runs.start("company-brief", inputs={"company": "Acme"}, tier="fast",
+                    idempotency_key="company-brief-acme-1")
+run_id = run.data["run_id"]
+
+# 5. Poll. wait() returns when the run ends or waits at a checkpoint.
+state = wf.runs.wait(run_id)
+
+# 6. Review each checkpoint, then release it.
+while state.success and state.data["status"] == "awaiting_input":
+    for cp in state.data["pending_checkpoints"]:
+        review = wf.runs.get_checkpoint(run_id, cp["id"])   # reviewed outputs, editable lists
+        wf.runs.approve_checkpoint(run_id, cp["id"], revision=review.data["revision"])
+    state = wf.runs.wait(run_id)
+
+# 7. Read the result.
+if state.data["status"] == "completed":
+    report = wf.runs.step_report(run_id, "R1")
+    brief = wf.runs.download_output(run_id, "F1")
+    open("brief.docx", "wb").write(brief.content)
+```
+
+A definition can hold `client_data`, a JSON object of your own, at most 16,384 bytes. The server keeps it and returns it as it is, on save, get and fork.
+
+Every method returns a `WorkflowApiResponse`: `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its `step` and `path`. A failed call does not raise. Run statuses are `queued`, `running`, `awaiting_input`, `completed`, `failed` and `cancelled`. Prices are provisional and can change.
+
+#### Task templates (deprecated)
+
+The task template methods below keep working and emit a `DeprecationWarning`. Use the graph workflows above.
+
 Templated DeepResearch starting points - curated by Valyu or created by your org - with typed `{variable}` placeholders and version history.
 
 ```python

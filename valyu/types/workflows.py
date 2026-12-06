@@ -7,7 +7,7 @@ with workflow_params expands the template into a normal DeepResearch task.
 """
 
 from pydantic import BaseModel
-from typing import Optional, List, Literal, Union
+from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
 
 WorkflowMode = Literal["instant", "fast", "standard", "heavy", "max"]
@@ -157,3 +157,192 @@ class WorkflowDeleteResponse(BaseModel):
     slug: Optional[str] = None
     deleted_at: Optional[str] = None
     error: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Graph workflows (definitions and runs): /workflows
+#
+# A definition is plain data: typed inputs, optional modules and a graph of
+# steps. The TypedDicts below describe what the API accepts. Every method also
+# takes a plain dict, and the API checks the definition (see
+# `workflows.definitions.validate`).
+# ---------------------------------------------------------------------------
+
+WorkflowTier = Literal["fast", "standard", "heavy"]
+WorkflowStepMode = Literal["fast", "standard", "heavy", "max"]
+WorkflowRunStatus = Literal["queued", "running", "awaiting_input", "completed", "failed", "cancelled"]
+WorkflowStepStatus = Literal[
+    "pending", "ready", "dispatching", "running", "qa", "done", "failed", "blocked", "awaiting_input", "skipped"
+]
+WorkflowStepKind = Literal["research", "verify", "output", "qa_gate", "checkpoint", "publish"]
+WorkflowOutputType = Literal["xlsx", "csv", "docx", "pptx", "html", "json", "md"]
+
+
+class WorkflowIssue(TypedDict, total=False):
+    """One compile issue, as in `errors` and `warnings` of `definitions.validate()` and in
+    `details["errors"]` of a refused save (422 `workflow_definition.invalid`).
+    `step` and `path` are set where they apply, for example `["steps", "R1", "query"]`."""
+
+    severity: Literal["error", "warning"]
+    code: str
+    message: str
+    step: str
+    path: List[Union[str, int]]
+    field: str
+
+
+# A research step input. "from" is `<step>.report`, `<step>.output_data`,
+# `<step>.file` or `<step>.research_data` (through a gate: `<gate>.<origin>.report`).
+# "from" and "as" are Python keywords, so this uses the functional form.
+WorkflowStepBinding = TypedDict(
+    "WorkflowStepBinding",
+    {
+        "from": str,
+        "as": Literal["previous_report", "attachment", "data", "research_data"],
+        "carry": Literal["cited", "all", "none"],
+        "max_sources": int,
+        "tables": Union[Literal["all"], List[str]],
+        "optional": bool,
+    },
+    total=False,
+)
+
+
+WorkflowForEach = TypedDict(
+    "WorkflowForEach",
+    {
+        "from": str,  # `<step>.output_data`
+        "path": str,
+        "key": str,
+        "on_item_failure": Literal["continue", "fail_step"],
+    },
+    total=False,
+)
+
+
+class WorkflowCustomAgent(TypedDict, total=False):
+    """Exactly one of name ("owner/slug"), id or slug. `version` is optional."""
+
+    name: str
+    id: str
+    slug: str
+    version: Union[int, str]
+
+
+class WorkflowStepSettings(TypedDict, total=False):
+    """Per-step task settings. A field a step does not set keeps the task default."""
+
+    search_params: Dict[str, Any]
+    tools: Dict[str, Any]
+    hitl: Dict[str, Any]
+    report_length: int
+    urls: List[str]
+    previous_reports: List[str]
+    mcp_servers: List[Dict[str, Any]]
+    custom_agent: WorkflowCustomAgent
+
+
+class WorkflowStep(TypedDict, total=False):
+    """One step. `kind` is research, verify, output, qa_gate, checkpoint or publish.
+    Other fields depend on the kind. The server refuses a field that the kind does not
+    have, and names it in the issue `path`."""
+
+    kind: WorkflowStepKind
+    when: str
+    after: List[str]
+    description: str
+    query: str
+    research_strategy: str
+    report_format: str
+    mode: WorkflowStepMode
+    owns: List[str]
+    mentions: List[str]
+    outline_pins: List[str]
+    output_formats: List[Any]  # a workflow of ONE step only
+    deliverables: List[Dict[str, Any]]  # a workflow of ONE step only
+    deliverables_template: bool
+    inputs: List[Any]
+    settings: WorkflowStepSettings
+    output_schema: Dict[str, Any]
+    list_check: Union[bool, Dict[str, str]]
+    for_each: WorkflowForEach
+    attach_inputs: List[str]
+    type: WorkflowOutputType  # output step: the file type
+    program: str  # output step: "agent" or "fixed:<name>@<version>"
+    instructions: str  # output step, program "agent" only
+    tables: Dict[str, Union[Literal["all"], List[str]]]  # output step, program "agent": per `<step>.research_data` ref
+    brand_collection_id: str
+    checks: List[str]  # qa_gate step
+    reviews: List[str]  # checkpoint step
+    visibility: str
+    tier: WorkflowTier
+    readthrough: bool
+
+
+class WorkflowDefinition(TypedDict, total=False):
+    """A graph workflow definition."""
+
+    name: str
+    version: int
+    description: str
+    inputs: Dict[str, Dict[str, Any]]
+    modules: Dict[str, Dict[str, Any]]
+    steps: Dict[str, WorkflowStep]
+    outputs: List[Union[str, Dict[str, str]]]
+    catalogue: Dict[str, Any]
+    client_data: Dict[str, Any]  # your own JSON object. The server keeps it and returns it as it is.
+
+
+class WorkflowEstimate(TypedDict, total=False):
+    """`data["estimate"]` of `runs.estimate()`. It gives credits (`min`, `max`) and USD
+    (`usd`). `usd` is absent on an older server. The numbers are provisional."""
+
+    currency: str
+    min: float
+    max: float
+    usd: Dict[str, float]  # {"min": ..., "max": ...}
+    stub: bool
+    note: str
+
+
+class WorkflowRunCost(TypedDict, total=False):
+    """`data["cost"]` of a run. It gives USD and credits. The credit fields are absent on an older server."""
+
+    children_usd: float
+    children_credits: float
+    workflow_charge: Dict[str, Any]  # {"label", "usd", "credits"?, "provisional"?}
+    edits: Dict[str, Any]
+    total_usd: float
+    total_credits: float
+
+
+class WorkflowApiResponse(BaseModel):
+    """Result of a graph workflow call.
+
+    On success `data` holds the parsed JSON body. On failure `error`, `code`,
+    `fields` and `details` hold the error body (`{ error, code, fields?,
+    details? }`). `status_code` is the HTTP status. `headers` holds the response
+    headers.
+    """
+
+    success: bool
+    status_code: Optional[int] = None
+    data: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+    code: Optional[str] = None
+    fields: Optional[List[Dict[str, Any]]] = None
+    details: Optional[Dict[str, Any]] = None
+    headers: Optional[Dict[str, str]] = None
+
+
+class WorkflowFileResponse(BaseModel):
+    """A file a workflow output step built."""
+
+    success: bool
+    status_code: Optional[int] = None
+    content: Optional[bytes] = None
+    content_type: Optional[str] = None
+    filename: Optional[str] = None
+    sha256: Optional[str] = None
+    error: Optional[str] = None
+    code: Optional[str] = None
