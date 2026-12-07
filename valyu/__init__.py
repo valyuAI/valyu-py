@@ -1,4 +1,4 @@
-__version__ = "2.15.2"
+__version__ = "2.15.3"
 
 from .types.response import SearchResponse
 from .types.contents import (

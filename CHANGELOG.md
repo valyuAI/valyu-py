@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.15.3
+
+- Workflows: the verify tier is set on each verify step in the workflow, not per run. The `tier` argument of `workflows.runs.start()` and `workflows.runs.estimate()` is deprecated. It is still accepted, it emits a `DeprecationWarning` and it is not sent.
+
 ## 2.15.2
 
 Workflows catch up with the API. Existing methods, arguments and paths work as before; this release adds.
