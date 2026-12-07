@@ -211,13 +211,56 @@ WorkflowStepBinding = TypedDict(
 WorkflowForEach = TypedDict(
     "WorkflowForEach",
     {
-        "from": str,  # `<step>.output_data`
-        "path": str,
+        "from": str,  # `<step>.output_data`, or `inputs.<name>` for a `list` input
+        "path": str,  # where the list is in the data of a step; leave it out for `inputs.<name>`
         "key": str,
         "on_item_failure": Literal["continue", "fail_step"],
     },
     total=False,
 )
+
+
+class WorkflowPreviousRun(TypedDict, total=False):
+    """An entry of `previous_run` on a research step: an output of the latest completed run of the
+    same definition (same organisation), resolved when the run starts. `step` names a research step.
+    `output` is "report" (the default) or "output_data" (the step needs an `output_schema`).
+    With no earlier run the step runs and its brief says so, unless `required` is true (then the run does not start)."""
+
+    step: str
+    output: Literal["report", "output_data"]
+    carry: Literal["cited", "all", "none"]
+    max_sources: int
+    required: bool
+
+
+class WorkflowListItem(TypedDict, total=False):
+    """The type of one item of a `list` input: `string` (with `max_length`), `enum` (with `values`)
+    or `object` (with `fields`: 1 to 10 fields, each `{"type": "string", "max_length": n}` or `{"type": "number"}`)."""
+
+    type: Literal["string", "enum", "object"]
+    max_length: int
+    values: List[str]
+    fields: Dict[str, Dict[str, Any]]
+
+
+class WorkflowInputDef(TypedDict, total=False):
+    """An input of a definition. `type` is string (needs `max_length`), number (`min`, `max`), date,
+    enum (`values`, `default`), list or file (`accept`). A `list` input needs `item` and `max_items`
+    (at most 100); a for-each step reads it with `for_each.from` set to `inputs.<name>`.
+    `ui` holds hints for an editor."""
+
+    type: Literal["string", "number", "date", "enum", "list", "file"]
+    required: bool
+    description: str
+    max_length: int
+    min: float
+    max: float
+    values: List[str]
+    default: str
+    item: WorkflowListItem  # list
+    max_items: int  # list
+    accept: List[str]  # file: media types
+    ui: Dict[str, Any]
 
 
 class WorkflowCustomAgent(TypedDict, total=False):
@@ -266,6 +309,7 @@ class WorkflowStep(TypedDict, total=False):
     output_schema: Dict[str, Any]
     list_check: Union[bool, Dict[str, str]]
     for_each: WorkflowForEach
+    previous_run: List[WorkflowPreviousRun]  # research step: outputs of the latest completed run of this definition
     attach_inputs: List[str]
     type: WorkflowOutputType  # output step: the file type
     program: str  # output step: "agent" or "fixed:<name>@<version>"
@@ -285,7 +329,7 @@ class WorkflowDefinition(TypedDict, total=False):
     name: str
     version: int
     description: str
-    inputs: Dict[str, Dict[str, Any]]
+    inputs: Dict[str, WorkflowInputDef]
     modules: Dict[str, Dict[str, Any]]
     steps: Dict[str, WorkflowStep]
     outputs: List[Union[str, Dict[str, str]]]
@@ -303,6 +347,9 @@ class WorkflowEstimate(TypedDict, total=False):
     usd: Dict[str, float]  # {"min": ..., "max": ...}
     stub: bool
     note: str
+    # One row for each for-each step: {"step", "mode", "max_children", "min", "max", "usd", "note"}.
+    # `min` counts one item and `max` counts all `max_items`.
+    for_each: List[Dict[str, Any]]
 
 
 class WorkflowRunCost(TypedDict, total=False):
@@ -323,6 +370,19 @@ class WorkflowRunTrigger(TypedDict, total=False):
     kind: Literal["manual", "schedule"]
     schedule_id: str
     slot: str
+
+
+class WorkflowSuggestion(TypedDict, total=False):
+    """An entry of `suggestions` in a validate or save answer (a newer server). It is advice and never
+    blocks a save or a run. `code` is "verify_suggested". `inputs_key` identifies the pattern: use it as the
+    value of `dismissed["<step>:<code>"]` in `definitions.set_layout()`. `fix` says how to add a verify step."""
+
+    code: str
+    step: str
+    shape: str
+    message: str
+    inputs_key: str
+    fix: Dict[str, Any]
 
 
 WorkflowScheduleStatus = Literal["active", "paused", "paused_failures", "paused_credits", "paused_definition"]

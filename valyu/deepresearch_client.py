@@ -986,12 +986,15 @@ class DeepResearchClient:
     def list(
         self,
         limit: Optional[int] = None,
+        exclude_workflow_tasks: bool = False,
     ) -> DeepResearchListResponse:
         """
         List all deep research tasks for the authenticated API key.
 
         Args:
             limit: Maximum number of tasks to return (1-100, default: all if not specified)
+            exclude_workflow_tasks: Leave out the tasks that a workflow run made (a newer server;
+                an older server ignores it). Default: False.
 
         Returns:
             DeepResearchListResponse with list of tasks
@@ -1001,6 +1004,8 @@ class DeepResearchClient:
             params = {}
             if limit is not None:
                 params["limit"] = limit
+            if exclude_workflow_tasks:
+                params["exclude_workflow_tasks"] = "true"
 
             response = self._session.get(
                 f"{self._base_url}/deepresearch/list",

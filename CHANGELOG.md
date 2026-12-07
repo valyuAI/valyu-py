@@ -2,6 +2,10 @@
 
 ## 2.14.4
 
+- `runs.approve_checkpoint()` takes `items` for per-item review of a for-each step: `{"approve_all": True}` or `{"decisions": [...]}` (approve, drop or edit each item). The checkpoint read has `item_steps` with each item's `key`, `status` and `decision`.
+- New types: `WorkflowInputDef` and `WorkflowListItem` (the `list` input type, with `item` and `max_items`), `WorkflowPreviousRun` (`previous_run` on a research step), `WorkflowSuggestion`. `WorkflowStep.previous_run` is typed. `WorkflowForEach.from` can be `inputs.<name>`, and `path` is then left out. `WorkflowEstimate` has `for_each`.
+- `definitions.set_layout()` takes `dismissed` (the suggestions that you dismissed). Validate and save answers can have `suggestions` (a newer server).
+- `deepresearch.list()` takes `exclude_workflow_tasks` (a newer server).
 - New `workflows.schedules`: `create`, `list`, `get`, `update`, `delete`, `pause`, `resume`, `run_now` and `preview`. A schedule runs a saved workflow version with fixed inputs on a cadence (a fixed form or cron) in a time zone. A schedule takes no `tier`, no `webhook_url` and no upload in `inputs`. New exported types `WorkflowSchedule`, `WorkflowScheduleStatus`, `WorkflowMissedPolicy` and `WorkflowRunTrigger` (the `trigger` of a run: `manual` or `schedule`).
 - Workflows: the verify tier is set on each verify step in the workflow, not per run. The `tier` argument of `workflows.runs.start()` and `workflows.runs.estimate()` is deprecated. It is still accepted, it emits a `DeprecationWarning` and it is not sent.
 

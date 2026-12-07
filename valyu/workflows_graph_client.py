@@ -186,7 +186,8 @@ class WorkflowDefinitionsClient(_GraphBase):
 
     def validate(self, definition: Union[WorkflowDefinition, Dict[str, Any]]) -> WorkflowApiResponse:
         """Compile a definition. Stores nothing. A bad definition is `success=True`
-        with `data["ok"] == False` and `data["errors"]`."""
+        with `data["ok"] == False` and `data["errors"]`. A newer server also gives
+        `data["suggestions"]`: advice to add a verify step (see `WorkflowSuggestion`). It never blocks a save."""
         return self._call("POST", "/validate", json={"definition": definition})
 
     def save(
@@ -196,7 +197,8 @@ class WorkflowDefinitionsClient(_GraphBase):
         layout: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> WorkflowApiResponse:
         """Save the next version of a definition (the server sets `version`).
-        `base_version` makes a lost race a 409 `workflow_definition.version_conflict`."""
+        `base_version` makes a lost race a 409 `workflow_definition.version_conflict`.
+        A newer server also gives `data["suggestions"]` (see `WorkflowSuggestion`)."""
         return self._call(
             "POST",
             "",
@@ -211,13 +213,16 @@ class WorkflowDefinitionsClient(_GraphBase):
         name: str,
         layout: Dict[str, Dict[str, float]],
         version: Optional[int] = None,
+        dismissed: Optional[Dict[str, str]] = None,
     ) -> WorkflowApiResponse:
-        """Change the editor positions of steps. Does not change the compile digest."""
+        """Change the editor positions of steps. Does not change the compile digest.
+        `dismissed` (a newer server) holds the suggestions you dismissed: `{"<step>:<code>": "<inputs_key>"}`
+        from `data["suggestions"]`. It replaces the saved set; `{}` clears it. Leave it out to keep the saved set."""
         try:
             path = f"/{_segment(name)}/layout"
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
-        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version}))
+        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version, "dismissed": dismissed}))
 
     def fork(
         self,
@@ -359,7 +364,7 @@ class WorkflowRunsClient(_GraphBase):
     def get(self, run_id: str) -> WorkflowApiResponse:
         """Read a run. `data["status"]` is queued, running, awaiting_input, completed,
         failed or cancelled. `data["pending_checkpoints"]` lists each checkpoint that
-        waits for you. `data["cost"]` gives USD and credits. A completed run also has `outputs`."""
+        waits for you. `data["cost"]` gives USD and credits. `data["trigger"]` says what started the run (`WorkflowRunTrigger`). `data["previous_run_id"]` is the run that a `previous_run` binding read, when the definition uses one. A completed run also has `outputs`."""
         return self._with("GET", run_id, "")
 
     def wait(
@@ -448,6 +453,7 @@ class WorkflowRunsClient(_GraphBase):
         context: Optional[List[Dict[str, Any]]] = None,
         data: Optional[List[Dict[str, Any]]] = None,
         note: Optional[str] = None,
+        items: Optional[Dict[str, Any]] = None,
     ) -> WorkflowApiResponse:
         """Send the review of a checkpoint and release it (POST .../confirm).
 
@@ -457,11 +463,17 @@ class WorkflowRunsClient(_GraphBase):
             context: Extra context: `{name, text?, upload_id?}`.
             data: List edits: `{base, version_ref, rows}`. `base` is `<step>.output_data`, or the `ref` of the checkpoint read, unchanged. `rows` replace the whole list.
             note: A note for the record.
+            items: Per-item review, only for a checkpoint that reviews a for-each step (the checkpoint read
+                has `item_steps`, each with `items`, and each item has `key`, `status` and `decision`):
+                `{"approve_all": True}` approves every done item that has no decision of its own, and
+                `{"decisions": [{"step", "key", "decision": "approve" | "drop" | "edit", "base"?,
+                "report_markdown"?, "data"?}]}` decides items one by one. For `edit`, `base` is the
+                `version_ref` of the item that you read.
         """
         return self._with(
             "POST", run_id, "/checkpoints/{}/confirm", seg=checkpoint_id,
             json=_drop_none(
-                {"revision": revision, "outputs": outputs, "context": context, "data": data, "note": note}
+                {"revision": revision, "outputs": outputs, "context": context, "data": data, "items": items, "note": note}
             ),
         )
 

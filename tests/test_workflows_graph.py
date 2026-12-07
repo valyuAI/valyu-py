@@ -298,6 +298,45 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class AuditFixTests(unittest.TestCase):
+    def test_approve_checkpoint_sends_items(self):
+        c, s = _client()
+        items = {"approve_all": True, "decisions": [{"step": "R", "key": "a", "decision": "drop"}]}
+        c.runs.approve_checkpoint("r1", "C1", revision=2, items=items, note="n")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", "https://api.example.com/v1/workflows/runs/r1/checkpoints/C1/confirm"))
+        self.assertEqual(kw["json"], {"revision": 2, "items": items, "note": "n"})
+        c.runs.approve_checkpoint("r1", "C1", revision=0)
+        self.assertEqual(_last(s)[2]["json"], {"revision": 0})
+
+    def test_set_layout_sends_dismissed(self):
+        c, s = _client()
+        c.definitions.set_layout("w", {"A": {"x": 1, "y": 2}}, dismissed={"A:verify_suggested": "sha256:x"})
+        self.assertEqual(_last(s)[2]["json"], {"layout": {"A": {"x": 1, "y": 2}}, "dismissed": {"A:verify_suggested": "sha256:x"}})
+        c.definitions.set_layout("w", {}, dismissed={})
+        self.assertEqual(_last(s)[2]["json"], {"layout": {}, "dismissed": {}})
+        c.definitions.set_layout("w", {})
+        self.assertNotIn("dismissed", _last(s)[2]["json"])
+
+    def test_new_types_are_exported(self):
+        import valyu
+        for n in ("WorkflowPreviousRun", "WorkflowInputDef", "WorkflowListItem", "WorkflowSuggestion", "WorkflowRunTrigger", "WorkflowSchedule"):
+            self.assertTrue(hasattr(valyu, n), n)
+
+    def test_deepresearch_list_can_exclude_workflow_tasks(self):
+        from valyu.deepresearch_client import DeepResearchClient
+        parent = MagicMock()
+        parent.base_url = "https://api.example.com/v1"
+        parent.headers = {}
+        resp = MagicMock(); resp.ok = True; resp.json.return_value = {"success": True, "data": []}
+        parent._session.get.return_value = resp
+        dr = DeepResearchClient(parent)
+        dr.list(limit=5, exclude_workflow_tasks=True)
+        self.assertEqual(parent._session.get.call_args.kwargs["params"], {"limit": 5, "exclude_workflow_tasks": "true"})
+        dr.list()
+        self.assertEqual(parent._session.get.call_args.kwargs["params"], {})
+
+
 class SchedulesTests(unittest.TestCase):
     BASE = "https://api.example.com/v1/workflows/schedules"
     TRIGGER = {"kind": "schedule", "cadence": {"every": "day", "at": "09:00"}, "timezone": "Europe/London"}
