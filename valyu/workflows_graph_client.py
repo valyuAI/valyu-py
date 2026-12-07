@@ -514,6 +514,169 @@ class WorkflowRunsClient(_GraphBase):
         return self._call(method, path, json=json, params=params)
 
 
+class WorkflowSchedulesClient(_GraphBase):
+    """Run a saved workflow on a schedule: create, read, change, pause, resume, run now, delete.
+
+    A schedule runs one saved version of a workflow with fixed inputs. A schedule takes no
+    `tier` (set it on each verify step), no `webhook_url` and no upload in `inputs`.
+    A step that needs `allow_publish` or `allow_ultrasearch` needs the consent at create.
+    """
+
+    def _path(self, schedule_id: str, tail: str = "") -> str:
+        return f"/schedules/{_segment(schedule_id)}{tail}"
+
+    @staticmethod
+    def _options(
+        modules: Optional[Dict[str, bool]],
+        run_name: Optional[str],
+        allow_publish: Optional[bool],
+        allow_ultrasearch: Optional[bool],
+        missed_policy: Optional[str],
+    ) -> Dict[str, Any]:
+        return {
+            "modules": modules,
+            "run_name": run_name,
+            "allow_publish": allow_publish,
+            "allow_ultrasearch": allow_ultrasearch,
+            "missed_policy": missed_policy,
+        }
+
+    def preview(
+        self,
+        trigger: Optional[Dict[str, Any]] = None,
+        cadence: Optional[Dict[str, Any]] = None,
+        timezone: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """The next 5 fire times of a cadence. Saves nothing. Give `trigger`
+        (`{"kind": "schedule", "cadence": {...}, "timezone": "Europe/London"}`) or `cadence` and
+        `timezone`. `data["next_fires"]` lists ISO times."""
+        return self._call(
+            "POST", "/schedules/preview",
+            json=_drop_none({"trigger": trigger, "cadence": cadence, "timezone": timezone}),
+        )
+
+    def create(
+        self,
+        workflow: str,
+        trigger: Dict[str, Any],
+        inputs: Optional[Dict[str, Any]] = None,
+        version: Optional[int] = None,
+        owner_org: Optional[str] = None,
+        name: Optional[str] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        run_name: Optional[str] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+        missed_policy: Optional[str] = None,
+        enabled: Optional[bool] = None,
+    ) -> WorkflowApiResponse:
+        """Create a schedule. `trigger` is `{"kind": "schedule", "cadence": {"every": "day",
+        "at": "09:00"}, "timezone": "Europe/London"}` (a cadence can also be
+        `{"cron": "0 9 * * 1-5"}`) or `{"kind": "manual"}`. The schedule pins the version
+        (the latest when you give none). `missed_policy` is "skip" (the default) or "run_once".
+        `enabled=False` creates it paused. `data["next_fires"]` lists the next 5 fire times.
+        An error uses the codes `workflow_schedule.invalid` (see `fields`),
+        `workflow_schedule.monitor_conflict` and `workflow_schedule.limit_reached`."""
+        body = _drop_none(
+            {
+                "workflow": workflow,
+                "version": version,
+                "owner_org": owner_org,
+                "name": name,
+                "inputs": inputs,
+                "trigger": trigger,
+                "enabled": enabled,
+                **self._options(modules, run_name, allow_publish, allow_ultrasearch, missed_policy),
+            }
+        )
+        return self._call("POST", "/schedules", json=body)
+
+    def list(
+        self,
+        status: Optional[str] = None,
+        workflow: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List your schedules, newest first (`limit` 1 to 100; follow `next_cursor`).
+        `status` is active, paused, paused_failures, paused_credits or paused_definition."""
+        return self._call(
+            "GET", "/schedules",
+            params={"status": status, "workflow": workflow, "limit": limit, "cursor": cursor},
+        )
+
+    def get(self, schedule_id: str) -> WorkflowApiResponse:
+        """Read a schedule. It has `status`, `next_run_at`, `last_runs` (the 5 newest),
+        `needs_allow_publish` and `needs_allow_ultrasearch`."""
+        try:
+            return self._call("GET", self._path(schedule_id))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def update(
+        self,
+        schedule_id: str,
+        name: Optional[str] = None,
+        version: Optional[int] = None,
+        inputs: Optional[Dict[str, Any]] = None,
+        trigger: Optional[Dict[str, Any]] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        run_name: Optional[str] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+        missed_policy: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Change a schedule. Only the fields that you give change. The workflow of a
+        schedule is fixed; a new `version` is the only change of definition."""
+        body = _drop_none(
+            {
+                "name": name,
+                "version": version,
+                "inputs": inputs,
+                "trigger": trigger,
+                **self._options(modules, run_name, allow_publish, allow_ultrasearch, missed_policy),
+            }
+        )
+        try:
+            return self._call("PATCH", self._path(schedule_id), json=body)
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def pause(self, schedule_id: str) -> WorkflowApiResponse:
+        """Pause a schedule. It stops firing until you resume it."""
+        try:
+            return self._call("POST", self._path(schedule_id, "/pause"))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def resume(self, schedule_id: str) -> WorkflowApiResponse:
+        """Resume a paused schedule (also one that the API paused: see `pause_reason`).
+        The API checks the pinned version, the inputs and the consents again."""
+        try:
+            return self._call("POST", self._path(schedule_id, "/resume"))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def run_now(self, schedule_id: str, idempotency_key: Optional[str] = None) -> WorkflowApiResponse:
+        """Start one run now with the settings of the schedule. This reserves spend.
+        The timing of the schedule does not change. `data["run_id"]` is the run.
+        A repeat with the same `idempotency_key` (8 to 128 characters) returns the same run."""
+        try:
+            return self._call(
+                "POST", self._path(schedule_id, "/run-now"),
+                headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
+            )
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def delete(self, schedule_id: str) -> WorkflowApiResponse:
+        """Delete a schedule. A run that it started is not affected."""
+        try:
+            return self._call("DELETE", self._path(schedule_id))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+
 def file_input(
     path: str,
     media_type: Optional[str] = None,

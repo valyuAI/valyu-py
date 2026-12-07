@@ -74,6 +74,10 @@ from .types.workflows import (
     WorkflowRunCost,
     WorkflowRunStatus,
     WorkflowStepStatus,
+    WorkflowRunTrigger,
+    WorkflowSchedule,
+    WorkflowScheduleStatus,
+    WorkflowMissedPolicy,
 )
 from .types.rate_limit import RateLimitDetail, RateLimitInfo
 from .types.warning import ResponseWarning
@@ -154,6 +158,10 @@ __all__ = [
     "WorkflowEstimate",
     "WorkflowRunCost",
     "WorkflowRunStatus",
+    "WorkflowRunTrigger",
+    "WorkflowSchedule",
+    "WorkflowScheduleStatus",
+    "WorkflowMissedPolicy",
     "WorkflowStepStatus",
     "Valyu",
     "AsyncValyu",

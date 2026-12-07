@@ -316,6 +316,47 @@ class WorkflowRunCost(TypedDict, total=False):
     total_credits: float
 
 
+class WorkflowRunTrigger(TypedDict, total=False):
+    """`trigger` of a run: `kind` is "manual" (a person or an API call) or "schedule".
+    A scheduled run has `schedule_id` and, unless it came from run-now, `slot` (the planned fire time)."""
+
+    kind: Literal["manual", "schedule"]
+    schedule_id: str
+    slot: str
+
+
+WorkflowScheduleStatus = Literal["active", "paused", "paused_failures", "paused_credits", "paused_definition"]
+WorkflowMissedPolicy = Literal["skip", "run_once"]
+
+
+class WorkflowSchedule(TypedDict, total=False):
+    """A schedule, as `data` of `schedules.get()` (the rows of `schedules.list()` have the same fields).
+    `trigger` is `{"kind": "schedule", "cadence": {...}, "timezone": "..."}` or `{"kind": "manual"}`.
+    `last_runs` holds the 5 newest runs: `{"run_id", "slot", "source"}`."""
+
+    id: str
+    name: str
+    workflow: Dict[str, Any]  # {"name", "version", "owner_org"}
+    inputs: Dict[str, Any]
+    options: Dict[str, Any]
+    trigger: Dict[str, Any]
+    status: WorkflowScheduleStatus
+    pause_reason: str
+    missed_policy: WorkflowMissedPolicy
+    next_run_at: Optional[str]
+    last_fire_at: Optional[str]
+    last_outcome: Optional[str]
+    last_error: Optional[str]
+    last_runs: List[Dict[str, Any]]
+    consecutive_failures: int
+    consecutive_skips: int
+    needs_allow_publish: bool
+    needs_allow_ultrasearch: bool
+    next_fires: List[str]
+    created_at: str
+    updated_at: str
+
+
 class WorkflowApiResponse(BaseModel):
     """Result of a graph workflow call.
 

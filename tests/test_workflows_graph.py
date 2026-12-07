@@ -296,3 +296,85 @@ class DeprecationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SchedulesTests(unittest.TestCase):
+    BASE = "https://api.example.com/v1/workflows/schedules"
+    TRIGGER = {"kind": "schedule", "cadence": {"every": "day", "at": "09:00"}, "timezone": "Europe/London"}
+
+    def test_create_body_and_path(self):
+        c, s = _client(status=201, body={"id": "wfs_1", "next_fires": []})
+        r = c.schedules.create(
+            "deal-screen", self.TRIGGER, inputs={"brand": "Acme"}, version=2, name="Daily",
+            modules={"pricing": True}, run_name="Acme {date}", allow_ultrasearch=True,
+            missed_policy="run_once", enabled=False,
+        )
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", self.BASE))
+        self.assertEqual(
+            kw["json"],
+            {
+                "workflow": "deal-screen", "version": 2, "name": "Daily", "inputs": {"brand": "Acme"},
+                "trigger": self.TRIGGER, "enabled": False, "modules": {"pricing": True},
+                "run_name": "Acme {date}", "allow_ultrasearch": True, "missed_policy": "run_once",
+            },
+        )
+        self.assertNotIn("tier", kw["json"])
+        self.assertNotIn("webhook_url", kw["json"])
+        self.assertEqual(r.data["id"], "wfs_1")
+
+    def test_list_get_update_delete(self):
+        c, s = _client()
+        c.schedules.list(status="active", workflow="w", limit=5, cursor="c1")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("GET", self.BASE))
+        self.assertEqual(kw["params"], {"status": "active", "workflow": "w", "limit": 5, "cursor": "c1"})
+        c.schedules.get("wfs_1")
+        self.assertEqual(_last(s)[:2], ("GET", f"{self.BASE}/wfs_1"))
+        c.schedules.update("wfs_1", version=3, trigger=self.TRIGGER, allow_publish=True)
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("PATCH", f"{self.BASE}/wfs_1"))
+        self.assertEqual(kw["json"], {"version": 3, "trigger": self.TRIGGER, "allow_publish": True})
+        c.schedules.delete("wfs_1")
+        self.assertEqual(_last(s)[:2], ("DELETE", f"{self.BASE}/wfs_1"))
+
+    def test_pause_resume_run_now_and_preview(self):
+        c, s = _client()
+        c.schedules.pause("wfs_1")
+        self.assertEqual(_last(s)[:2], ("POST", f"{self.BASE}/wfs_1/pause"))
+        c.schedules.resume("wfs_1")
+        self.assertEqual(_last(s)[:2], ("POST", f"{self.BASE}/wfs_1/resume"))
+        c.schedules.run_now("wfs_1", idempotency_key="key-12345678")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", f"{self.BASE}/wfs_1/run-now"))
+        self.assertEqual(kw["headers"], {"Idempotency-Key": "key-12345678"})
+        c.schedules.run_now("wfs_1")
+        self.assertIsNone(_last(s)[2]["headers"])
+        c.schedules.preview(cadence={"cron": "0 9 * * 1-5"}, timezone="UTC")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", f"{self.BASE}/preview"))
+        self.assertEqual(kw["json"], {"cadence": {"cron": "0 9 * * 1-5"}, "timezone": "UTC"})
+
+    def test_a_bad_id_is_refused_without_a_request(self):
+        c, s = _client()
+        for call in (c.schedules.get, c.schedules.pause, c.schedules.delete):
+            r = call("a/b")
+            self.assertFalse(r.success)
+            self.assertIn("invalid path segment", r.error)
+        s.request.assert_not_called()
+
+    def test_errors_map_to_code_and_fields(self):
+        body = {
+            "error": "Invalid request: allow_ultrasearch", "code": "workflow_schedule.invalid",
+            "fields": [{"field": "allow_ultrasearch", "message": "needs consent"}],
+        }
+        c, _ = _client(ok=False, status=400, body=body)
+        r = c.schedules.create("w", self.TRIGGER)
+        self.assertEqual(r.code, "workflow_schedule.invalid")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("field allow_ultrasearch: needs consent", r.error)
+        c, _ = _client(ok=False, status=409, body={"error": "x", "code": "workflow_schedule.monitor_conflict"})
+        self.assertEqual(c.schedules.create("w", self.TRIGGER).code, "workflow_schedule.monitor_conflict")
+        c, _ = _client(ok=False, status=429, body={"error": "x", "code": "workflow_schedule.limit_reached", "details": {"limit": 20}})
+        r = c.schedules.create("w", self.TRIGGER)
+        self.assertEqual((r.code, r.details), ("workflow_schedule.limit_reached", {"limit": 20}))
