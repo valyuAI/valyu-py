@@ -258,6 +258,7 @@ definition = {
     "inputs": {"company": {"type": "string", "max_length": 120}},
     "steps": {
         "R1": {"kind": "research", "mode": "fast", "query": "Profile {{inputs.company}}: business, owners, risks."},
+        "V1": {"kind": "verify", "tier": "fast", "inputs": ["R1.report"]},  # the verify tier is set here, not per run
         "C1": {"kind": "checkpoint", "reviews": ["R1.report"]},
         "F1": {"kind": "output", "type": "docx", "program": "agent",
                "instructions": "A one-page brief. Plain tone.", "inputs": ["C1.R1.report"]},
@@ -276,11 +277,11 @@ for issue in check.data["errors"]:
 saved = wf.definitions.save(definition)
 
 # 3. Estimate (free). `inputs` can be partial. The estimate gives credits (`min`, `max`) and USD (`usd.min`, `usd.max`). It is provisional.
-est = wf.runs.estimate("company-brief", inputs={"company": "Acme"}, tier="fast")
+est = wf.runs.estimate("company-brief", inputs={"company": "Acme"})
 print(est.data["estimate"], est.data["consents_needed"])
 
 # 4. Start a run. This reserves spend. A repeat with the same key gives the same run.
-run = wf.runs.start("company-brief", inputs={"company": "Acme"}, tier="fast",
+run = wf.runs.start("company-brief", inputs={"company": "Acme"},
                     idempotency_key="company-brief-acme-1")
 run_id = run.data["run_id"]
 
