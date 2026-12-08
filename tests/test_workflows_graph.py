@@ -438,3 +438,45 @@ class SchedulesTests(unittest.TestCase):
         c, _ = _client(ok=False, status=429, body={"error": "x", "code": "workflow_schedule.limit_reached", "details": {"limit": 20}})
         r = c.schedules.create("w", self.TRIGGER)
         self.assertEqual((r.code, r.details), ("workflow_schedule.limit_reached", {"limit": 20}))
+
+
+class LoopTypesTests(unittest.TestCase):
+    DEF = {
+        "name": "suppliers",
+        "steps": {"search": {"kind": "research", "query": "x", "output_schema": {"type": "object"}}},
+        "loops": {
+            "find": {
+                "steps": ["search"],
+                "max_rounds": 4,
+                "until": {"ref": "search.output_data", "path": "suppliers", "count_gte": 10},
+                "carry": {"search": {"previous": "search.output_data"}},
+                "on_max_rounds": "fail",
+            }
+        },
+        "outputs": ["find.search.output_data"],
+    }
+
+    def test_definition_with_loop_is_sent_as_written(self):
+        from valyu import WorkflowDefinition, WorkflowLoop  # noqa: F401
+
+        c, s = _client(body={"ok": True})
+        c.definitions.validate(self.DEF)
+        self.assertEqual(_last(s)[2]["json"]["definition"]["loops"], self.DEF["loops"])
+
+    def test_run_payload_with_loops_parses(self):
+        from valyu import WorkflowRunLoopView, WorkflowStepLoopMark  # noqa: F401
+
+        body = {
+            "id": "wfr_1",
+            "steps": [
+                {"id": "search__r1", "status": "done", "loop": {"id": "find", "step": "search", "round": 1, "of": 4}},
+                {"id": "search__r2", "status": "skipped", "skip_reason": "loop_condition_met",
+                 "loop": {"id": "find", "step": "search", "round": 2, "of": 4}},
+            ],
+            "loops": [{"id": "find", "steps": ["search"], "max_rounds": 4, "rounds_run": 1, "stop": "condition_met",
+                       "value": 12, "until": {"step": "search__r1", "path": "suppliers", "count_gte": 10}}],
+        }
+        c, _ = _client(body=body)
+        r = c.runs.get("wfr_1")
+        self.assertEqual(r.data["loops"][0]["stop"], "condition_met")
+        self.assertEqual(r.data["steps"][1]["skip_reason"], "loop_condition_met")

@@ -304,6 +304,36 @@ if state.data["status"] == "completed":
 
 A definition can hold `client_data`, a JSON object of your own, at most 16,384 bytes. The server keeps it and returns it as it is, on save, get and fork.
 
+A loop repeats a group of steps, at most 5 times, and stops early when a plain test on the data holds. Steps after the loop read the last round that ran as `<loop>.<step>.<output>`. `carry` gives each round the data of the round before.
+
+```python
+definition = {
+    "name": "suppliers",
+    "inputs": {"part": {"type": "string"}},
+    "steps": {
+        "search": {
+            "kind": "research",
+            "query": "Find suppliers of {{inputs.part}}. The attached file lists the suppliers found so far. Add only new ones and return the merged list.",
+            "output_schema": {"type": "object", "properties": {"suppliers": {
+                "type": "array", "maxItems": 30, "items": {"type": "object", "properties": {"name": {"type": "string"}}}}}},
+        },
+        "summary": {"kind": "research", "query": "Summarise the suppliers.",
+                    "inputs": [{"from": "find_suppliers.search.output_data"}]},
+    },
+    "loops": {
+        "find_suppliers": {
+            "steps": ["search"],
+            "max_rounds": 4,
+            "until": {"ref": "search.output_data", "path": "suppliers", "count_gte": 10},
+            "carry": {"search": {"previous": "search.output_data"}},
+        }
+    },
+    "outputs": ["summary.report"],
+}
+```
+
+A run read has `loops` (`rounds_run`, `stop`, `value`). Each copy of a body step has `loop` (`id`, `step`, `round`, `of`), and a round that did not run has `status: "skipped"` and `skip_reason: "loop_condition_met"`.
+
 To run a saved workflow on a schedule, create a schedule. It pins one version and uses fixed inputs. A schedule takes no `tier` (set it on each verify step) and no upload in `inputs`. If the workflow needs `allow_publish` or `allow_ultrasearch`, send it at create. A scheduled run has `trigger` with `kind: "schedule"`, `schedule_id` and `slot`. With `webhook_url`, each scheduled run sends its webhooks (the payload has `schedule_id`), signed with the secret of the schedule.
 
 ```python

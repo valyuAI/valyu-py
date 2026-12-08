@@ -323,6 +323,60 @@ class WorkflowStep(TypedDict, total=False):
     readthrough: bool
 
 
+class WorkflowLoopUntil(TypedDict, total=False):
+    """Stop condition of a loop. Either a data test (`ref` and `path`, with exactly one of
+    `count_gte`, `count_lte`, `exists`, `equals`) or `verify`. `outputs` works with both."""
+
+    ref: str  # data test: "<step>.output_data" of a body step that has an output_schema
+    path: str  # data test: property names joined with "."
+    count_gte: int
+    count_lte: int
+    exists: bool
+    equals: Union[str, int, float, bool]
+    verify: Dict[str, Any]  # {"ref": "<step>.report", "tier"?, "readthrough"?}
+    outputs: List[Dict[str, str]]  # [{"ref": "<step>.<output>", "visibility"?}] of the last round that ran
+
+
+class WorkflowLoopCarry(TypedDict):
+    """Gives a body step, in rounds 2 and later, the data of the round before as a JSON file."""
+
+    previous: str  # "<step>.output_data"
+
+
+class WorkflowLoop(TypedDict, total=False):
+    """A group of 1 to 5 steps that repeats up to `max_rounds` times (2 to 5). It stops early
+    when `until` holds. `carry` is keyed by body step id."""
+
+    steps: List[str]
+    max_rounds: int
+    until: WorkflowLoopUntil
+    carry: Dict[str, WorkflowLoopCarry]
+    on_max_rounds: Literal["warn", "fail"]
+    description: str
+
+
+class WorkflowRunLoopView(TypedDict, total=False):
+    """An entry of `loops` in a run read. `stop` is `condition_met`, `max_rounds`, or None while
+    the loop runs. `value` is what the condition measured on the last round that ran."""
+
+    id: str
+    steps: List[str]
+    max_rounds: int
+    rounds_run: int
+    stop: Optional[Literal["condition_met", "max_rounds"]]
+    value: Optional[Union[int, float, str, bool]]
+    until: Dict[str, Any]  # {"step", "path", "count_gte"...} or {"step", "verify": True}
+
+
+class WorkflowStepLoopMark(TypedDict):
+    """`loop` on a run step that is a copy of a loop body step."""
+
+    id: str
+    step: str
+    round: int
+    of: int
+
+
 class WorkflowDefinition(TypedDict, total=False):
     """A graph workflow definition."""
 
@@ -332,6 +386,7 @@ class WorkflowDefinition(TypedDict, total=False):
     inputs: Dict[str, WorkflowInputDef]
     modules: Dict[str, Dict[str, Any]]
     steps: Dict[str, WorkflowStep]
+    loops: Dict[str, WorkflowLoop]
     outputs: List[Union[str, Dict[str, str]]]
     catalogue: Dict[str, Any]
     client_data: Dict[str, Any]  # your own JSON object. The server keeps it and returns it as it is.
@@ -350,6 +405,8 @@ class WorkflowEstimate(TypedDict, total=False):
     # One row for each for-each step: {"step", "mode", "max_children", "min", "max", "usd", "note"}.
     # `min` counts one item and `max` counts all `max_items`.
     for_each: List[Dict[str, Any]]
+    # One row for each loop: {"id", "max_rounds", "steps", "min", "max", "usd", "note"}.
+    loops: List[Dict[str, Any]]
 
 
 class WorkflowRunCost(TypedDict, total=False):

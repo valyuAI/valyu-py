@@ -3,6 +3,7 @@
 ## 2.14.5
 
 - Workflow schedules: `schedules.create()` and `schedules.update()` take `webhook_url`. Each run that the schedule starts sends its webhooks to that URL, signed with the secret of the schedule. The create, and an update with a new URL, return `data["webhook_secret"]` once. `schedules.update(id, webhook_url=None)` removes the URL; leaving it out keeps it. A read or a list never shows the secret. New type `WorkflowRunWebhookPayload`; the payload of a scheduled run has `schedule_id`.
+- Workflow loops: a definition can have `loops`. A loop repeats 1 to 5 steps, 2 to 5 rounds, and stops early on `until` (a test on `output_data`, or a verify step). `carry` passes the data of the round before. New types `WorkflowLoop`, `WorkflowLoopUntil`, `WorkflowLoopCarry`, `WorkflowRunLoopView` and `WorkflowStepLoopMark`. A run read has `loops`, each run step can have `loop` and `skip_reason`, and `WorkflowEstimate` has `loops`.
 
 ## 2.14.4
 
