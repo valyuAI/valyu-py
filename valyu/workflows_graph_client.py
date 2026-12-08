@@ -526,12 +526,18 @@ class WorkflowRunsClient(_GraphBase):
         return self._call(method, path, json=json, params=params)
 
 
+_UNSET: Any = object()
+
+
 class WorkflowSchedulesClient(_GraphBase):
     """Run a saved workflow on a schedule: create, read, change, pause, resume, run now, delete.
 
     A schedule runs one saved version of a workflow with fixed inputs. A schedule takes no
-    `tier` (set it on each verify step), no `webhook_url` and no upload in `inputs`.
+    `tier` (set it on each verify step) and no upload in `inputs`.
     A step that needs `allow_publish` or `allow_ultrasearch` needs the consent at create.
+
+    `webhook_url` makes each run of the schedule send its webhooks to that URL. The create, and an
+    update with a new URL, return `data["webhook_secret"]` once: keep it. A read or a list never shows it.
     """
 
     def _path(self, schedule_id: str, tail: str = "") -> str:
@@ -581,12 +587,15 @@ class WorkflowSchedulesClient(_GraphBase):
         allow_ultrasearch: Optional[bool] = None,
         missed_policy: Optional[str] = None,
         enabled: Optional[bool] = None,
+        webhook_url: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """Create a schedule. `trigger` is `{"kind": "schedule", "cadence": {"every": "day",
         "at": "09:00"}, "timezone": "Europe/London"}` (a cadence can also be
         `{"cron": "0 9 * * 1-5"}`) or `{"kind": "manual"}`. The schedule pins the version
         (the latest when you give none). `missed_policy` is "skip" (the default) or "run_once".
         `enabled=False` creates it paused. `data["next_fires"]` lists the next 5 fire times.
+        `webhook_url` (HTTPS, at most 2000 characters) sends the run webhooks of each run that the schedule
+        starts; the answer has `data["webhook_secret"]` once.
         An error uses the codes `workflow_schedule.invalid` (see `fields`),
         `workflow_schedule.monitor_conflict` and `workflow_schedule.limit_reached`."""
         body = _drop_none(
@@ -598,6 +607,7 @@ class WorkflowSchedulesClient(_GraphBase):
                 "inputs": inputs,
                 "trigger": trigger,
                 "enabled": enabled,
+                "webhook_url": webhook_url,
                 **self._options(modules, run_name, allow_publish, allow_ultrasearch, missed_policy),
             }
         )
@@ -637,9 +647,13 @@ class WorkflowSchedulesClient(_GraphBase):
         allow_publish: Optional[bool] = None,
         allow_ultrasearch: Optional[bool] = None,
         missed_policy: Optional[str] = None,
+        webhook_url: Optional[str] = _UNSET,
     ) -> WorkflowApiResponse:
         """Change a schedule. Only the fields that you give change. The workflow of a
-        schedule is fixed; a new `version` is the only change of definition."""
+        schedule is fixed; a new `version` is the only change of definition.
+        `webhook_url`: a new URL returns `data["webhook_secret"]` once (new runs use it; a run that
+        already started keeps its old secret). The same URL again changes nothing and returns no secret.
+        `webhook_url=None` removes the URL. Leave it out to keep it."""
         body = _drop_none(
             {
                 "name": name,
@@ -649,6 +663,8 @@ class WorkflowSchedulesClient(_GraphBase):
                 **self._options(modules, run_name, allow_publish, allow_ultrasearch, missed_policy),
             }
         )
+        if webhook_url is not _UNSET:
+            body["webhook_url"] = webhook_url  # None is sent as null: it removes the URL
         try:
             return self._call("PATCH", self._path(schedule_id), json=body)
         except ValueError as e:

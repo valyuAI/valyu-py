@@ -304,7 +304,7 @@ if state.data["status"] == "completed":
 
 A definition can hold `client_data`, a JSON object of your own, at most 16,384 bytes. The server keeps it and returns it as it is, on save, get and fork.
 
-To run a saved workflow on a schedule, create a schedule. It pins one version and uses fixed inputs. A schedule takes no `tier` (set it on each verify step), no `webhook_url` and no upload in `inputs`. If the workflow needs `allow_publish` or `allow_ultrasearch`, send it at create. A scheduled run has `trigger` with `kind: "schedule"`, `schedule_id` and `slot`.
+To run a saved workflow on a schedule, create a schedule. It pins one version and uses fixed inputs. A schedule takes no `tier` (set it on each verify step) and no upload in `inputs`. If the workflow needs `allow_publish` or `allow_ultrasearch`, send it at create. A scheduled run has `trigger` with `kind: "schedule"`, `schedule_id` and `slot`. With `webhook_url`, each scheduled run sends its webhooks (the payload has `schedule_id`), signed with the secret of the schedule.
 
 ```python
 trigger = {"kind": "schedule", "cadence": {"every": "week", "weekday": "mon", "at": "09:00"}, "timezone": "Europe/London"}
@@ -313,6 +313,7 @@ print(wf.schedules.preview(trigger=trigger).data["next_fires"])   # the next 5 f
 sched = wf.schedules.create("company-brief", trigger, inputs={"company": "Acme"}, run_name="Acme brief {date}")
 schedule_id = sched.data["id"]            # sched.data["next_run_at"] is the next fire
 
+wf.schedules.update(schedule_id, webhook_url="https://example.com/hook")  # run webhooks; data["webhook_secret"] is shown once
 wf.schedules.run_now(schedule_id)         # one run now; the timing does not change
 wf.schedules.pause(schedule_id)           # pause, then resume
 wf.schedules.resume(schedule_id)

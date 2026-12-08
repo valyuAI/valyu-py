@@ -1,4 +1,4 @@
-__version__ = "2.14.4"
+__version__ = "2.14.5"
 
 from .types.response import SearchResponse
 from .types.contents import (
@@ -75,6 +75,7 @@ from .types.workflows import (
     WorkflowRunStatus,
     WorkflowStepStatus,
     WorkflowRunTrigger,
+    WorkflowRunWebhookPayload,
     WorkflowPreviousRun,
     WorkflowListItem,
     WorkflowInputDef,
@@ -163,6 +164,7 @@ __all__ = [
     "WorkflowRunCost",
     "WorkflowRunStatus",
     "WorkflowRunTrigger",
+    "WorkflowRunWebhookPayload",
     "WorkflowPreviousRun",
     "WorkflowListItem",
     "WorkflowInputDef",

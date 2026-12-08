@@ -320,7 +320,7 @@ class AuditFixTests(unittest.TestCase):
 
     def test_new_types_are_exported(self):
         import valyu
-        for n in ("WorkflowPreviousRun", "WorkflowInputDef", "WorkflowListItem", "WorkflowSuggestion", "WorkflowRunTrigger", "WorkflowSchedule"):
+        for n in ("WorkflowPreviousRun", "WorkflowInputDef", "WorkflowListItem", "WorkflowSuggestion", "WorkflowRunTrigger", "WorkflowRunWebhookPayload", "WorkflowSchedule"):
             self.assertTrue(hasattr(valyu, n), n)
 
     def test_deepresearch_list_can_exclude_workflow_tasks(self):
@@ -376,6 +376,27 @@ class SchedulesTests(unittest.TestCase):
         self.assertEqual(kw["json"], {"version": 3, "trigger": self.TRIGGER, "allow_publish": True})
         c.schedules.delete("wfs_1")
         self.assertEqual(_last(s)[:2], ("DELETE", f"{self.BASE}/wfs_1"))
+
+    def test_webhook_url_on_create_and_update(self):
+        c, s = _client(status=201, body={"id": "wfs_1", "webhook_secret": "whsec_x"})
+        r = c.schedules.create("w", self.TRIGGER, webhook_url="https://example.com/hook")
+        self.assertEqual(_last(s)[2]["json"]["webhook_url"], "https://example.com/hook")
+        self.assertEqual(r.data["webhook_secret"], "whsec_x")
+        c.schedules.create("w", self.TRIGGER)
+        self.assertNotIn("webhook_url", _last(s)[2]["json"])
+        c.schedules.update("wfs_1", webhook_url="https://example.com/new")
+        self.assertEqual(_last(s)[2]["json"], {"webhook_url": "https://example.com/new"})
+        c.schedules.update("wfs_1", webhook_url=None)
+        self.assertEqual(_last(s)[2]["json"], {"webhook_url": None})
+        c.schedules.update("wfs_1", name="n")
+        self.assertEqual(_last(s)[2]["json"], {"name": "n"})
+
+    def test_webhook_url_refusal_maps_to_fields(self):
+        body = {"error": "x", "code": "workflow_schedule.invalid", "fields": [{"field": "webhook_url", "message": "must be at most 2000 characters"}]}
+        c, _ = _client(ok=False, status=400, body=body)
+        r = c.schedules.create("w", self.TRIGGER, webhook_url="https://example.com/" + "a" * 2000)
+        self.assertEqual(r.code, "workflow_schedule.invalid")
+        self.assertIn("field webhook_url: must be at most 2000 characters", r.error)
 
     def test_pause_resume_run_now_and_preview(self):
         c, s = _client()

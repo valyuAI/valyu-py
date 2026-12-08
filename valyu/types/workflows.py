@@ -385,6 +385,26 @@ class WorkflowSuggestion(TypedDict, total=False):
     fix: Dict[str, Any]
 
 
+class WorkflowRunWebhookPayload(TypedDict, total=False):
+    """The body of a run webhook. `event` is workflow_run.awaiting_input, .completed, .failed or .cancelled.
+    `schedule_id` is set only for a run that a schedule started. The request is signed in the
+    `X-Webhook-Signature` header (over `{timestamp}.{body}`, with `X-Webhook-Timestamp`) with the
+    `webhook_secret` of the run, or of the schedule for a scheduled run."""
+
+    event: str
+    run_id: str
+    workflow: Dict[str, Any]
+    status: WorkflowRunStatus
+    reason: Optional[str]
+    as_of: Any
+    created_at: str
+    updated_at: str
+    cost: WorkflowRunCost
+    schedule_id: str
+    checkpoints: List[Dict[str, Any]]  # workflow_run.awaiting_input
+    errors: List[Dict[str, Any]]  # workflow_run.failed
+
+
 WorkflowScheduleStatus = Literal["active", "paused", "paused_failures", "paused_credits", "paused_definition"]
 WorkflowMissedPolicy = Literal["skip", "run_once"]
 
@@ -413,6 +433,7 @@ class WorkflowSchedule(TypedDict, total=False):
     needs_allow_publish: bool
     needs_allow_ultrasearch: bool
     next_fires: List[str]
+    webhook_secret: str  # only in the answer of a create, or of an update with a new `webhook_url`; shown once
     created_at: str
     updated_at: str
 
