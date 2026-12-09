@@ -435,19 +435,6 @@ class WorkflowRunTrigger(TypedDict, total=False):
     slot: str
 
 
-class WorkflowSuggestion(TypedDict, total=False):
-    """An entry of `suggestions` in a validate or save answer (a newer server). It is advice and never
-    blocks a save or a run. `code` is "verify_suggested". `inputs_key` identifies the pattern: use it as the
-    value of `dismissed["<step>:<code>"]` in `definitions.set_layout()`. `fix` says how to add a verify step."""
-
-    code: str
-    step: str
-    shape: str
-    message: str
-    inputs_key: str
-    fix: Dict[str, Any]
-
-
 class WorkflowRunWebhookPayload(TypedDict, total=False):
     """The body of a run webhook. `event` is workflow_run.awaiting_input, .completed, .failed or .cancelled.
     `schedule_id` is set only for a run that a schedule started. The request is signed in the

@@ -299,18 +299,9 @@ class AuditFixTests(unittest.TestCase):
         c.runs.approve_checkpoint("r1", "C1", revision=0)
         self.assertEqual(_last(s)[2]["json"], {"revision": 0})
 
-    def test_set_layout_sends_dismissed(self):
-        c, s = _client()
-        c.definitions.set_layout("w", {"A": {"x": 1, "y": 2}}, dismissed={"A:verify_suggested": "sha256:x"})
-        self.assertEqual(_last(s)[2]["json"], {"layout": {"A": {"x": 1, "y": 2}}, "dismissed": {"A:verify_suggested": "sha256:x"}})
-        c.definitions.set_layout("w", {}, dismissed={})
-        self.assertEqual(_last(s)[2]["json"], {"layout": {}, "dismissed": {}})
-        c.definitions.set_layout("w", {})
-        self.assertNotIn("dismissed", _last(s)[2]["json"])
-
     def test_new_types_are_exported(self):
         import valyu
-        for n in ("WorkflowPreviousRun", "WorkflowInputDef", "WorkflowListItem", "WorkflowSuggestion", "WorkflowRunTrigger", "WorkflowRunWebhookPayload", "WorkflowSchedule"):
+        for n in ("WorkflowPreviousRun", "WorkflowInputDef", "WorkflowListItem", "WorkflowRunTrigger", "WorkflowRunWebhookPayload", "WorkflowSchedule"):
             self.assertTrue(hasattr(valyu, n), n)
 
     def test_deepresearch_list_can_exclude_workflow_tasks(self):

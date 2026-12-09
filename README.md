@@ -360,7 +360,7 @@ A `pdf` output step (`program: "agent"`) lays out the bound reports as a PDF. It
 
 A run read has `loops` (`rounds_run`, `stop`, `value`). Each copy of a body step has `loop` (`id`, `step`, `round`, `of`), and a round that did not run has `status: "skipped"` and `skip_reason: "loop_condition_met"`.
 
-To run a saved workflow on a schedule, create a schedule. It pins one version and uses fixed inputs. A schedule takes no `tier` (set it on each verify step) and no upload in `inputs`. If the workflow needs `allow_publish` or `allow_ultrasearch`, send it at create. A scheduled run has `trigger` with `kind: "schedule"`, `schedule_id` and `slot`. With `webhook_url`, each scheduled run sends its webhooks (the payload has `schedule_id`), signed with the secret of the schedule.
+To run a saved workflow on a schedule, create a schedule. It pins one version and uses fixed inputs. A schedule takes no `tier` and no upload in `inputs`. If the workflow needs `allow_publish` or `allow_ultrasearch`, send it at create. A scheduled run has `trigger` with `kind: "schedule"`, `schedule_id` and `slot`. With `webhook_url`, each scheduled run sends its webhooks (the payload has `schedule_id`), signed with the secret of the schedule.
 
 ```python
 trigger = {"kind": "schedule", "cadence": {"every": "week", "weekday": "mon", "at": "09:00"}, "timezone": "Europe/London"}

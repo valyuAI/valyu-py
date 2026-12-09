@@ -185,8 +185,7 @@ class WorkflowDefinitionsClient(_GraphBase):
 
     def validate(self, definition: Union[WorkflowDefinition, Dict[str, Any]]) -> WorkflowApiResponse:
         """Compile a definition. Stores nothing. A bad definition is `success=True`
-        with `data["ok"] == False` and `data["errors"]`. A newer server also gives
-        `data["suggestions"]`: advice to add a verify step (see `WorkflowSuggestion`). It never blocks a save."""
+        with `data["ok"] == False` and `data["errors"]`."""
         return self._call("POST", "/validate", json={"definition": definition})
 
     def save(
@@ -196,8 +195,7 @@ class WorkflowDefinitionsClient(_GraphBase):
         layout: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> WorkflowApiResponse:
         """Save the next version of a definition (the server sets `version`).
-        `base_version` makes a lost race a 409 `workflow_definition.version_conflict`.
-        A newer server also gives `data["suggestions"]` (see `WorkflowSuggestion`)."""
+        `base_version` makes a lost race a 409 `workflow_definition.version_conflict`."""
         return self._call(
             "POST",
             "",
@@ -212,16 +210,13 @@ class WorkflowDefinitionsClient(_GraphBase):
         name: str,
         layout: Dict[str, Dict[str, float]],
         version: Optional[int] = None,
-        dismissed: Optional[Dict[str, str]] = None,
     ) -> WorkflowApiResponse:
-        """Change the editor positions of steps. Does not change the compile digest.
-        `dismissed` (a newer server) holds the suggestions you dismissed: `{"<step>:<code>": "<inputs_key>"}`
-        from `data["suggestions"]`. It replaces the saved set; `{}` clears it. Leave it out to keep the saved set."""
+        """Change the editor positions of steps. Does not change the compile digest."""
         try:
             path = f"/{_segment(name)}/layout"
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
-        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version, "dismissed": dismissed}))
+        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version}))
 
     def fork(
         self,
@@ -522,7 +517,7 @@ class WorkflowSchedulesClient(_GraphBase):
     """Run a saved workflow on a schedule: create, read, change, pause, resume, run now, delete.
 
     A schedule runs one saved version of a workflow with fixed inputs. A schedule takes no
-    `tier` (set it on each verify step) and no upload in `inputs`.
+    `tier` and no upload in `inputs`.
     A step that needs `allow_publish` or `allow_ultrasearch` needs the consent at create.
 
     `webhook_url` makes each run of the schedule send its webhooks to that URL. The create, and an

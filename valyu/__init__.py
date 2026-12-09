@@ -1,4 +1,4 @@
-__version__ = "2.14.6"
+__version__ = "2.14.4"
 
 from .types.response import SearchResponse
 from .types.contents import (
@@ -84,7 +84,6 @@ from .types.workflows import (
     WorkflowPreviousRun,
     WorkflowListItem,
     WorkflowInputDef,
-    WorkflowSuggestion,
     WorkflowSchedule,
     WorkflowScheduleStatus,
     WorkflowMissedPolicy,
@@ -178,7 +177,6 @@ __all__ = [
     "WorkflowPreviousRun",
     "WorkflowListItem",
     "WorkflowInputDef",
-    "WorkflowSuggestion",
     "WorkflowSchedule",
     "WorkflowScheduleStatus",
     "WorkflowMissedPolicy",
