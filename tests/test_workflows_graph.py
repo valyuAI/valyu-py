@@ -463,6 +463,38 @@ class LoopTypesTests(unittest.TestCase):
         c.definitions.validate(self.DEF)
         self.assertEqual(_last(s)[2]["json"]["definition"]["loops"], self.DEF["loops"])
 
+    def test_verify_loop_with_list_carry_and_pdf_output_is_sent_as_written(self):
+        definition = {
+            "name": "market",
+            "steps": {
+                "market": {"kind": "research", "query": "x"},
+                "note": {"kind": "output", "type": "pdf", "program": "agent", "inputs": ["loop1.market.report"]},
+            },
+            "loops": {
+                "loop1": {
+                    "steps": ["market"],
+                    "max_rounds": 4,
+                    "until": {"verify": {"ref": "market.report", "tier": "standard"}},
+                    "carry": {"market": {"previous": ["market.report", "loop1_until.findings"]}},
+                }
+            },
+            "outputs": ["note.file"],
+        }
+        c, s = _client(body={"ok": True})
+        c.definitions.validate(definition)
+        sent = _last(s)[2]["json"]["definition"]
+        self.assertEqual(sent["loops"]["loop1"]["carry"]["market"]["previous"], ["market.report", "loop1_until.findings"])
+        self.assertEqual(sent["steps"]["note"]["type"], "pdf")
+        self.assertNotIn("instructions", sent["steps"]["note"])
+
+    def test_types_accept_list_carry_and_pdf(self):
+        from typing import get_args
+
+        from valyu.types.workflows import WorkflowLoopCarry, WorkflowOutputType
+
+        self.assertIn("pdf", get_args(WorkflowOutputType))
+        self.assertEqual(WorkflowLoopCarry.__annotations__["previous"].__args__[1].__origin__, list)
+
     def test_run_payload_with_loops_parses(self):
         from valyu import WorkflowRunLoopView, WorkflowStepLoopMark  # noqa: F401
 

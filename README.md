@@ -304,7 +304,7 @@ if state.data["status"] == "completed":
 
 A definition can hold `client_data`, a JSON object of your own, at most 16,384 bytes. The server keeps it and returns it as it is, on save, get and fork.
 
-A loop repeats a group of steps, at most 5 times, and stops early when a plain test on the data holds. Steps after the loop read the last round that ran as `<loop>.<step>.<output>`. `carry` gives each round the data of the round before.
+A loop repeats a group of steps, at most 5 times, and stops early when a plain test on the data holds. Steps after the loop read the last round that ran as `<loop>.<step>.<output>`. `carry` gives each round what the round before made.
 
 ```python
 definition = {
@@ -331,6 +331,33 @@ definition = {
     "outputs": ["summary.report"],
 }
 ```
+
+`carry[step]["previous"]` is one ref or a list of 1 to 3 refs with no repeat. A ref is `<step>.output_data` (data, a JSON file), `<step>.report` (the report of a research body step) or `<verify step>.findings` (what a verify step found, a JSON file with `corrections` and `open_questions`). To make a report better in each round, stop on a verify step and carry the report and its findings. Tell the step in its `query` what to do with the carried items. Round 1 gets nothing.
+
+```python
+definition = {
+    "name": "market",
+    "inputs": {"topic": {"type": "string"}},
+    "steps": {
+        "market": {
+            "kind": "research",
+            "query": "Size the market for {{inputs.topic}}. If a report and a findings file are attached, this is a repeat round. Correct each issue in the findings file with the source it names, and keep what the verify step confirmed.",
+        },
+        "note": {"kind": "output", "type": "pdf", "program": "agent", "inputs": ["loop1.market.report"]},
+    },
+    "loops": {
+        "loop1": {
+            "steps": ["market"],
+            "max_rounds": 4,
+            "until": {"verify": {"ref": "market.report", "tier": "standard"}},
+            "carry": {"market": {"previous": ["market.report", "loop1_until.findings"]}},
+        }
+    },
+    "outputs": ["note.file"],
+}
+```
+
+A `pdf` output step (`program: "agent"`) lays out the bound reports as a PDF. It needs at least one report input, and `instructions` is optional (a request for a summary gives a short PDF). The file is `<step>.file`.
 
 A run read has `loops` (`rounds_run`, `stop`, `value`). Each copy of a body step has `loop` (`id`, `step`, `round`, `of`), and a round that did not run has `status: "skipped"` and `skip_reason: "loop_condition_met"`.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.14.6
+
+- Workflow loops: `carry[step]["previous"]` is one ref or a list of 1 to 3 refs with no repeat. A ref is `<step>.output_data`, `<step>.report` (the report of a research body step) or `<verify step>.findings` (what a verify step found, as a JSON file with `corrections` and `open_questions`). For a verify loop, carry `["<step>.report", "<loop>_until.findings"]`. `WorkflowLoopCarry.previous` is `Union[str, List[str]]`.
+- Workflow output steps: `WorkflowOutputType` has `"pdf"`. A `pdf` output step (`program: "agent"`) lays out the bound reports as a PDF and needs at least one report input. `instructions` is optional for it. Read the file with the ref `<step>.file`.
+
 ## 2.14.5
 
 - Workflow schedules: `schedules.create()` and `schedules.update()` take `webhook_url`. Each run that the schedule starts sends its webhooks to that URL, signed with the secret of the schedule. The create, and an update with a new URL, return `data["webhook_secret"]` once. `schedules.update(id, webhook_url=None)` removes the URL; leaving it out keeps it. A read or a list never shows the secret. New type `WorkflowRunWebhookPayload`; the payload of a scheduled run has `schedule_id`.

@@ -175,7 +175,7 @@ WorkflowStepStatus = Literal[
     "pending", "ready", "dispatching", "running", "qa", "done", "failed", "blocked", "awaiting_input", "skipped"
 ]
 WorkflowStepKind = Literal["research", "verify", "output", "qa_gate", "checkpoint", "publish"]
-WorkflowOutputType = Literal["xlsx", "csv", "docx", "pptx", "html", "json", "md"]
+WorkflowOutputType = Literal["xlsx", "csv", "docx", "pptx", "html", "json", "md", "pdf"]
 
 
 class WorkflowIssue(TypedDict, total=False):
@@ -313,7 +313,7 @@ class WorkflowStep(TypedDict, total=False):
     attach_inputs: List[str]
     type: WorkflowOutputType  # output step: the file type
     program: str  # output step: "agent" or "fixed:<name>@<version>"
-    instructions: str  # output step, program "agent" only
+    instructions: str  # output step, program "agent" only. Required, except for type "pdf" (optional: a summary request gives a short PDF)
     tables: Dict[str, Union[Literal["all"], List[str]]]  # output step, program "agent": per `<step>.research_data` ref
     brand_collection_id: str
     checks: List[str]  # qa_gate step
@@ -338,9 +338,15 @@ class WorkflowLoopUntil(TypedDict, total=False):
 
 
 class WorkflowLoopCarry(TypedDict):
-    """Gives a body step, in rounds 2 and later, the data of the round before as a JSON file."""
+    """Gives a body step, in rounds 2 and later, what the round before made. Round 1 gets nothing.
 
-    previous: str  # "<step>.output_data"
+    `previous` is one ref, or a list of 1 to 3 refs with no repeat. Each ref is
+    "<step>.output_data" (data, as a JSON file), "<step>.report" (a research body step, bound as a
+    previous report) or "<verify step>.findings" (what a verify body step found, as a JSON file).
+    The verify step can be your own or the one that `until.verify` adds, "<loop>_until.findings".
+    """
+
+    previous: Union[str, List[str]]
 
 
 class WorkflowLoop(TypedDict, total=False):
