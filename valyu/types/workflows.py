@@ -279,6 +279,73 @@ class WorkflowStep(TypedDict, total=False):
     readthrough: bool
 
 
+class WorkflowTriggerBlock(TypedDict, total=False):
+    """A monitor trigger block of a definition (`triggers[<id>]`). It says what a monitor watches
+    for. The API builds the extract schema from the workflow inputs."""
+
+    kind: Literal["monitor"]
+    label: str
+    query: str  # 1 to 2,000 characters of fixed text
+    sources: List[str]  # for example "arxiv", "pubmed", "biorxiv", "ap", "clinicaltrials"
+
+
+WorkflowActivationStatus = Literal[
+    "off",
+    "active",
+    "paused_failures",
+    "paused_credits",
+    "paused_definition",
+    "paused_conflict",
+]
+
+WorkflowActivationEventStatus = Literal[
+    "started",
+    "failed_missing_input",
+    "capped",
+    "held",
+    "dropped",
+    "duplicate",
+    "failed_to_start",
+    "skipped_credits",
+    "skipped_off",
+]
+
+
+class WorkflowActivation(TypedDict, total=False):
+    """`data` of an activation call: the monitor trigger of one workflow."""
+
+    id: str
+    workflow: Dict[str, Any]  # name, version, owner_org
+    enabled: bool
+    status: WorkflowActivationStatus
+    pause_reason: str
+    daily_cap: Optional[int]
+    options: Dict[str, Any]
+    blocks: List[Dict[str, Any]]
+    today: Dict[str, Any]  # day (UTC), events, started, failed_missing_input, capped
+    last_runs: List[Dict[str, Any]]
+    warnings: List[Dict[str, str]]
+    estimate: Dict[str, Any]  # create only
+    diff: Dict[str, Any]  # after a version move
+    webhook_secret: str  # shown once, when webhook_url is set or changed
+
+
+class WorkflowActivationEvent(TypedDict, total=False):
+    """One row of `data["events"]` of `activations.events()`: a match and what the trigger did with it."""
+
+    alert_id: str
+    block_id: str
+    status: WorkflowActivationEventStatus
+    run_id: Optional[str]
+    merged_into: Optional[str]
+    missing_inputs: List[str]
+    reason: Optional[str]
+    item: Dict[str, Any]  # title, url, source, published_at (no text)
+    test: bool
+    created_at: str
+    updated_at: str
+
+
 class WorkflowDefinition(TypedDict, total=False):
     """A graph workflow definition."""
 
@@ -288,6 +355,7 @@ class WorkflowDefinition(TypedDict, total=False):
     inputs: Dict[str, Dict[str, Any]]
     modules: Dict[str, Dict[str, Any]]
     steps: Dict[str, WorkflowStep]
+    triggers: Dict[str, WorkflowTriggerBlock]  # monitor trigger blocks (1 to 5)
     outputs: List[Union[str, Dict[str, str]]]
     catalogue: Dict[str, Any]
     client_data: Dict[str, Any]  # your own JSON object. The server keeps it and returns it as it is.

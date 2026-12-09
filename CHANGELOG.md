@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.4
+
+- Monitor triggers for graph workflows: `workflows.activations`. A workflow with `triggers` blocks starts one run for each match of its monitors. Methods: `create`, `get`, `update`, `delete`, `on`, `off`, `diff`, `events`, `test`, `list` and `preview_triggers`. `test()` starts a real, paid run, so it needs `confirm=True`. `update()` clears the daily cap with `daily_cap=None`.
+- New exported types: `WorkflowTriggerBlock`, `WorkflowActivation`, `WorkflowActivationEvent`, `WorkflowActivationStatus` and `WorkflowActivationEventStatus`. `WorkflowDefinition` has an optional `triggers` field.
+- Monitor triggers are not on production until the monitor release is announced.
+
 ## 2.14.3
 
 - New graph workflows API: `workflows.definitions` and `workflows.runs`. Definitions: `list`, `get`, `versions`, `validate`, `save` (also `create`), `set_layout`, `fork`, `share`, `delete` and `programs`. Runs: `estimate`, `start`, `get`, `wait` (poll until the run ends or waits at a checkpoint), `list`, `cancel`, `retry` (by step or by for-each item), `step_data`, `step_report`, `step_items`, `get_checkpoint`, `approve_checkpoint` and `download_output`. For file inputs: `workflows.sign_upload()`, `workflows.upload_file()` and `workflows.file_input()`. Each method returns a `WorkflowApiResponse` with `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its code, step and path, for example `ref_old_form (step F1, path steps.F1.inputs.0)`.

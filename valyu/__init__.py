@@ -1,4 +1,4 @@
-__version__ = "2.14.3"
+__version__ = "2.14.4"
 
 from .types.response import SearchResponse
 from .types.contents import (
@@ -74,6 +74,11 @@ from .types.workflows import (
     WorkflowRunCost,
     WorkflowRunStatus,
     WorkflowStepStatus,
+    WorkflowTriggerBlock,
+    WorkflowActivation,
+    WorkflowActivationEvent,
+    WorkflowActivationStatus,
+    WorkflowActivationEventStatus,
 )
 from .types.rate_limit import RateLimitDetail, RateLimitInfo
 from .types.warning import ResponseWarning
@@ -155,6 +160,11 @@ __all__ = [
     "WorkflowRunCost",
     "WorkflowRunStatus",
     "WorkflowStepStatus",
+    "WorkflowTriggerBlock",
+    "WorkflowActivation",
+    "WorkflowActivationEvent",
+    "WorkflowActivationStatus",
+    "WorkflowActivationEventStatus",
     "Valyu",
     "AsyncValyu",
     "OpenAIProvider",

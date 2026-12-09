@@ -305,6 +305,23 @@ A definition can hold `client_data`, a JSON object of your own, at most 16,384 b
 
 Every method returns a `WorkflowApiResponse`: `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its `step` and `path`. A failed call does not raise. Run statuses are `queued`, `running`, `awaiting_input`, `completed`, `failed` and `cancelled`. Prices are provisional and can change.
 
+#### Monitor triggers
+
+A definition can hold `triggers`: monitor blocks that start a run for each match. Save a version, then turn the trigger on with `workflows.activations`. A workflow has a schedule or a trigger, never both. Monitor triggers need a subscription plan and an API key with no budget cap.
+
+```python
+definition["triggers"] = {
+    "new_paper": {"kind": "monitor", "query": "in vivo CRISPR base editing delivery", "sources": ["arxiv", "pubmed"]}
+}
+wf.definitions.save(definition)
+wf.activations.preview_triggers(name="company-brief")                 # free
+wf.activations.create("company-brief", daily_cap=20, run_name="Paper {title} {date}")  # on
+wf.activations.test("company-brief", sample={"company": "Acme"}, confirm=True)  # one real, paid run
+wf.activations.events("company-brief", status="started")             # matches of the last 14 days
+wf.activations.update("company-brief", daily_cap=None)               # clear the cap
+wf.activations.off("company-brief")                                  # also: on, diff, get, list, delete
+```
+
 #### Task templates (deprecated)
 
 The task template methods below keep working and emit a `DeprecationWarning`. Use the graph workflows above.
