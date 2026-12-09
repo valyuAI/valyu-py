@@ -1,6 +1,6 @@
-__version__ = "2.14.3"
+__version__ = "2.14.4"
 
-from .types.response import SearchResponse
+from .types.response import SearchResponse, HighlightsConfig
 from .types.contents import (
     ContentsResponse,
     ContentsResult,
@@ -87,6 +87,7 @@ from .webhooks import verify_contents_webhook
 
 __all__ = [
     "SearchResponse",
+    "HighlightsConfig",
     "ContentsResponse",
     "ContentsResult",
     "ContentsResultSuccess",

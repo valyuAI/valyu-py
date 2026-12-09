@@ -10,6 +10,7 @@ from valyu import __version__
 from typing import Optional, List, Union, Dict, Any, Callable
 from valyu._rate_limit import rate_limit_detail_from_response, send_with_rate_limit_retry
 from valyu.types.response import (
+    HighlightsConfig,
     SearchResponse,
     SearchType,
     HistoricalCacheStrict,
@@ -43,6 +44,7 @@ from valyu.types.answer import (
     SUPPORTED_COUNTRY_CODES,
 )
 from valyu.validation import validate_sources, format_validation_error
+from valyu._request_builders import normalize_highlights
 from valyu.deepresearch_client import DeepResearchClient
 from valyu.batch_client import BatchClient
 from valyu.workflows_client import WorkflowsClient
@@ -175,6 +177,7 @@ class Valyu:
         historical_cache_strict: Optional[HistoricalCacheStrict] = None,
         include_abstracts: bool = False,
         include_image_links: bool = True,
+        highlights: Union[bool, Dict[str, Any], HighlightsConfig, None] = None,
     ) -> Optional[SearchResponse]:
         """
         Query the Valyu DeepSearch API to give your AI relevant context.
@@ -229,6 +232,14 @@ class Valyu:
                 image markdown ![alt](url) becomes [Image: alt] (the URL is removed and the
                 alt text is kept), and images with no alt text are removed. Defaults to True,
                 which leaves the content unchanged.
+            highlights (Union[bool, Dict, HighlightsConfig, None]): Return verbatim passages
+                (highlights) instead of full content. Pass True for the defaults, or an object
+                with optional keys: max_characters (int, 500 to 25000, API default 3000; the
+                total highlight characters per result) and query (str, max 1000 characters; a
+                different question to pick passages with, defaults to the search query).
+                Each result then has `highlights` and `highlight_scores` and no `content`.
+                Cannot be used with fast_mode or url_only. When False or None, the field is
+                not sent. Defaults to None.
 
         Returns:
             Optional[SearchResponse]: The search response.
@@ -280,6 +291,21 @@ class Valyu:
                     total_characters=0,
                 )
 
+            highlights_value, highlights_error = normalize_highlights(
+                highlights, fast_mode, url_only
+            )
+            if highlights_error is not None:
+                return SearchResponse(
+                    success=False,
+                    error=highlights_error,
+                    tx_id="validation-error-highlights",
+                    query=query,
+                    results=[],
+                    results_by_source=ResultsBySource(web=0, proprietary=0),
+                    total_deduction_dollars=0.0,
+                    total_characters=0,
+                )
+
             payload = {
                 "query": query,
                 "search_type": search_type,
@@ -290,6 +316,9 @@ class Valyu:
                 "url_only": url_only,
                 "include_abstracts": include_abstracts,
             }
+
+            if highlights_value is not None:
+                payload["highlights"] = highlights_value
 
             if include_image_links is False:
                 payload["include_image_links"] = False

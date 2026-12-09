@@ -1,5 +1,5 @@
 from typing import List, Optional, Literal, Union, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from valyu.types.rate_limit import RateLimitDetail
 from valyu.types.warning import ResponseWarnings
@@ -14,10 +14,29 @@ SearchType = Literal["web", "proprietary", "all", "news"]
 HistoricalCacheStrict = Literal["off", "prefer", "only"]
 
 
+class HighlightsConfig(BaseModel):
+    """Options for ``highlights`` on a search request.
+
+    Both fields are optional. Pass ``highlights=True`` to use the defaults.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_characters: Optional[int] = Field(
+        default=None,
+        description="Total highlight characters per result. 500 to 25000. The API default is 3000.",
+    )
+    query: Optional[str] = Field(
+        default=None,
+        description="A different question to pick passages with. Max 1000 characters. Defaults to the search query.",
+    )
+
+
 class SearchResult(BaseModel):
     title: str
     url: str
-    content: Union[str, List[Dict[str, Any]], Dict[str, Any]]
+    # Absent when the result carries highlights instead of content.
+    content: Optional[Union[str, List[Dict[str, Any]], Dict[str, Any]]] = None
     description: Optional[str] = None
     source: str
     price: float
@@ -35,6 +54,14 @@ class SearchResult(BaseModel):
     authors: Optional[List[str]] = None
     references: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
+    highlights: Optional[List[str]] = Field(
+        default=None,
+        description="Verbatim passages in page order. Present when highlights were requested.",
+    )
+    highlight_scores: Optional[List[float]] = Field(
+        default=None,
+        description="Relevance of each highlight (0-1), in the same order as `highlights`.",
+    )
 
 
 class ResultsBySource(BaseModel):
