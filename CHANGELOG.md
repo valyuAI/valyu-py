@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.14.6
+
+- Workflow loops: `carry[step]["previous"]` is one ref or a list of 1 to 3 refs with no repeat. A ref is `<step>.output_data`, `<step>.report` (the report of a research body step) or `<verify step>.findings` (what a verify step found, as a JSON file with `corrections` and `open_questions`). For a verify loop, carry `["<step>.report", "<loop>_until.findings"]`. `WorkflowLoopCarry.previous` is `Union[str, List[str]]`.
+- Workflow output steps: `WorkflowOutputType` has `"pdf"`. A `pdf` output step (`program: "agent"`) lays out the bound reports as a PDF and needs at least one report input. `instructions` is optional for it. Read the file with the ref `<step>.file`.
+
+## 2.14.5
+
+- Workflow schedules: `schedules.create()` and `schedules.update()` take `webhook_url`. Each run that the schedule starts sends its webhooks to that URL, signed with the secret of the schedule. The create, and an update with a new URL, return `data["webhook_secret"]` once. `schedules.update(id, webhook_url=None)` removes the URL; leaving it out keeps it. A read or a list never shows the secret. New type `WorkflowRunWebhookPayload`; the payload of a scheduled run has `schedule_id`.
+- Workflow loops: a definition can have `loops`. A loop repeats 1 to 5 steps, 2 to 5 rounds, and stops early on `until` (a test on `output_data`, or a verify step). `carry` passes the data of the round before. New types `WorkflowLoop`, `WorkflowLoopUntil`, `WorkflowLoopCarry`, `WorkflowRunLoopView` and `WorkflowStepLoopMark`. A run read has `loops`, each run step can have `loop` and `skip_reason`, and `WorkflowEstimate` has `loops`.
+
+## 2.14.4
+
+- `runs.approve_checkpoint()` takes `items` for per-item review of a for-each step: `{"approve_all": True}` or `{"decisions": [...]}` (approve, drop or edit each item). The checkpoint read has `item_steps` with each item's `key`, `status` and `decision`.
+- New types: `WorkflowInputDef` and `WorkflowListItem` (the `list` input type, with `item` and `max_items`), `WorkflowPreviousRun` (`previous_run` on a research step), `WorkflowSuggestion`. `WorkflowStep.previous_run` is typed. `WorkflowForEach.from` can be `inputs.<name>`, and `path` is then left out. `WorkflowEstimate` has `for_each`.
+- `definitions.set_layout()` takes `dismissed` (the suggestions that you dismissed). Validate and save answers can have `suggestions` (a newer server).
+- `deepresearch.list()` takes `exclude_workflow_tasks` (a newer server).
+- New `workflows.schedules`: `create`, `list`, `get`, `update`, `delete`, `pause`, `resume`, `run_now` and `preview`. A schedule runs a saved workflow version with fixed inputs on a cadence (a fixed form or cron) in a time zone. A schedule takes no `tier`, no `webhook_url` and no upload in `inputs`. New exported types `WorkflowSchedule`, `WorkflowScheduleStatus`, `WorkflowMissedPolicy` and `WorkflowRunTrigger` (the `trigger` of a run: `manual` or `schedule`).
+- Workflows: the verify tier is set on each verify step in the workflow, not per run. The `tier` argument of `workflows.runs.start()` and `workflows.runs.estimate()` is deprecated. It is still accepted, it emits a `DeprecationWarning` and it is not sent.
+
 ## 2.14.3
 
 - New graph workflows API: `workflows.definitions` and `workflows.runs`. Definitions: `list`, `get`, `versions`, `validate`, `save` (also `create`), `set_layout`, `fork`, `share`, `delete` and `programs`. Runs: `estimate`, `start`, `get`, `wait` (poll until the run ends or waits at a checkpoint), `list`, `cancel`, `retry` (by step or by for-each item), `step_data`, `step_report`, `step_items`, `get_checkpoint`, `approve_checkpoint` and `download_output`. For file inputs: `workflows.sign_upload()`, `workflows.upload_file()` and `workflows.file_input()`. Each method returns a `WorkflowApiResponse` with `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its code, step and path, for example `ref_old_form (step F1, path steps.F1.inputs.0)`.

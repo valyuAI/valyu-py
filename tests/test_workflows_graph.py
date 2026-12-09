@@ -286,3 +286,219 @@ class DeprecationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AuditFixTests(unittest.TestCase):
+    def test_approve_checkpoint_sends_items(self):
+        c, s = _client()
+        items = {"approve_all": True, "decisions": [{"step": "R", "key": "a", "decision": "drop"}]}
+        c.runs.approve_checkpoint("r1", "C1", revision=2, items=items, note="n")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", "https://api.example.com/v1/workflows/runs/r1/checkpoints/C1/confirm"))
+        self.assertEqual(kw["json"], {"revision": 2, "items": items, "note": "n"})
+        c.runs.approve_checkpoint("r1", "C1", revision=0)
+        self.assertEqual(_last(s)[2]["json"], {"revision": 0})
+
+    def test_set_layout_sends_dismissed(self):
+        c, s = _client()
+        c.definitions.set_layout("w", {"A": {"x": 1, "y": 2}}, dismissed={"A:verify_suggested": "sha256:x"})
+        self.assertEqual(_last(s)[2]["json"], {"layout": {"A": {"x": 1, "y": 2}}, "dismissed": {"A:verify_suggested": "sha256:x"}})
+        c.definitions.set_layout("w", {}, dismissed={})
+        self.assertEqual(_last(s)[2]["json"], {"layout": {}, "dismissed": {}})
+        c.definitions.set_layout("w", {})
+        self.assertNotIn("dismissed", _last(s)[2]["json"])
+
+    def test_new_types_are_exported(self):
+        import valyu
+        for n in ("WorkflowPreviousRun", "WorkflowInputDef", "WorkflowListItem", "WorkflowSuggestion", "WorkflowRunTrigger", "WorkflowRunWebhookPayload", "WorkflowSchedule"):
+            self.assertTrue(hasattr(valyu, n), n)
+
+    def test_deepresearch_list_can_exclude_workflow_tasks(self):
+        from valyu.deepresearch_client import DeepResearchClient
+        parent = MagicMock()
+        parent.base_url = "https://api.example.com/v1"
+        parent.headers = {}
+        resp = MagicMock(); resp.ok = True; resp.json.return_value = {"success": True, "data": []}
+        parent._session.get.return_value = resp
+        dr = DeepResearchClient(parent)
+        dr.list(limit=5, exclude_workflow_tasks=True)
+        self.assertEqual(parent._session.get.call_args.kwargs["params"], {"limit": 5, "exclude_workflow_tasks": "true"})
+        dr.list()
+        self.assertEqual(parent._session.get.call_args.kwargs["params"], {})
+
+
+class SchedulesTests(unittest.TestCase):
+    BASE = "https://api.example.com/v1/workflows/schedules"
+    TRIGGER = {"kind": "schedule", "cadence": {"every": "day", "at": "09:00"}, "timezone": "Europe/London"}
+
+    def test_create_body_and_path(self):
+        c, s = _client(status=201, body={"id": "wfs_1", "next_fires": []})
+        r = c.schedules.create(
+            "deal-screen", self.TRIGGER, inputs={"brand": "Acme"}, version=2, name="Daily",
+            modules={"pricing": True}, run_name="Acme {date}", allow_ultrasearch=True,
+            missed_policy="run_once", enabled=False,
+        )
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", self.BASE))
+        self.assertEqual(
+            kw["json"],
+            {
+                "workflow": "deal-screen", "version": 2, "name": "Daily", "inputs": {"brand": "Acme"},
+                "trigger": self.TRIGGER, "enabled": False, "modules": {"pricing": True},
+                "run_name": "Acme {date}", "allow_ultrasearch": True, "missed_policy": "run_once",
+            },
+        )
+        self.assertNotIn("tier", kw["json"])
+        self.assertNotIn("webhook_url", kw["json"])
+        self.assertEqual(r.data["id"], "wfs_1")
+
+    def test_list_get_update_delete(self):
+        c, s = _client()
+        c.schedules.list(status="active", workflow="w", limit=5, cursor="c1")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("GET", self.BASE))
+        self.assertEqual(kw["params"], {"status": "active", "workflow": "w", "limit": 5, "cursor": "c1"})
+        c.schedules.get("wfs_1")
+        self.assertEqual(_last(s)[:2], ("GET", f"{self.BASE}/wfs_1"))
+        c.schedules.update("wfs_1", version=3, trigger=self.TRIGGER, allow_publish=True)
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("PATCH", f"{self.BASE}/wfs_1"))
+        self.assertEqual(kw["json"], {"version": 3, "trigger": self.TRIGGER, "allow_publish": True})
+        c.schedules.delete("wfs_1")
+        self.assertEqual(_last(s)[:2], ("DELETE", f"{self.BASE}/wfs_1"))
+
+    def test_webhook_url_on_create_and_update(self):
+        c, s = _client(status=201, body={"id": "wfs_1", "webhook_secret": "whsec_x"})
+        r = c.schedules.create("w", self.TRIGGER, webhook_url="https://example.com/hook")
+        self.assertEqual(_last(s)[2]["json"]["webhook_url"], "https://example.com/hook")
+        self.assertEqual(r.data["webhook_secret"], "whsec_x")
+        c.schedules.create("w", self.TRIGGER)
+        self.assertNotIn("webhook_url", _last(s)[2]["json"])
+        c.schedules.update("wfs_1", webhook_url="https://example.com/new")
+        self.assertEqual(_last(s)[2]["json"], {"webhook_url": "https://example.com/new"})
+        c.schedules.update("wfs_1", webhook_url=None)
+        self.assertEqual(_last(s)[2]["json"], {"webhook_url": None})
+        c.schedules.update("wfs_1", name="n")
+        self.assertEqual(_last(s)[2]["json"], {"name": "n"})
+
+    def test_webhook_url_refusal_maps_to_fields(self):
+        body = {"error": "x", "code": "workflow_schedule.invalid", "fields": [{"field": "webhook_url", "message": "must be at most 2000 characters"}]}
+        c, _ = _client(ok=False, status=400, body=body)
+        r = c.schedules.create("w", self.TRIGGER, webhook_url="https://example.com/" + "a" * 2000)
+        self.assertEqual(r.code, "workflow_schedule.invalid")
+        self.assertIn("field webhook_url: must be at most 2000 characters", r.error)
+
+    def test_pause_resume_run_now_and_preview(self):
+        c, s = _client()
+        c.schedules.pause("wfs_1")
+        self.assertEqual(_last(s)[:2], ("POST", f"{self.BASE}/wfs_1/pause"))
+        c.schedules.resume("wfs_1")
+        self.assertEqual(_last(s)[:2], ("POST", f"{self.BASE}/wfs_1/resume"))
+        c.schedules.run_now("wfs_1", idempotency_key="key-12345678")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", f"{self.BASE}/wfs_1/run-now"))
+        self.assertEqual(kw["headers"], {"Idempotency-Key": "key-12345678"})
+        c.schedules.run_now("wfs_1")
+        self.assertIsNone(_last(s)[2]["headers"])
+        c.schedules.preview(cadence={"cron": "0 9 * * 1-5"}, timezone="UTC")
+        m, url, kw = _last(s)
+        self.assertEqual((m, url), ("POST", f"{self.BASE}/preview"))
+        self.assertEqual(kw["json"], {"cadence": {"cron": "0 9 * * 1-5"}, "timezone": "UTC"})
+
+    def test_a_bad_id_is_refused_without_a_request(self):
+        c, s = _client()
+        for call in (c.schedules.get, c.schedules.pause, c.schedules.delete):
+            r = call("a/b")
+            self.assertFalse(r.success)
+            self.assertIn("invalid path segment", r.error)
+        s.request.assert_not_called()
+
+    def test_errors_map_to_code_and_fields(self):
+        body = {
+            "error": "Invalid request: allow_ultrasearch", "code": "workflow_schedule.invalid",
+            "fields": [{"field": "allow_ultrasearch", "message": "needs consent"}],
+        }
+        c, _ = _client(ok=False, status=400, body=body)
+        r = c.schedules.create("w", self.TRIGGER)
+        self.assertEqual(r.code, "workflow_schedule.invalid")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("field allow_ultrasearch: needs consent", r.error)
+        c, _ = _client(ok=False, status=409, body={"error": "x", "code": "workflow_schedule.monitor_conflict"})
+        self.assertEqual(c.schedules.create("w", self.TRIGGER).code, "workflow_schedule.monitor_conflict")
+        c, _ = _client(ok=False, status=429, body={"error": "x", "code": "workflow_schedule.limit_reached", "details": {"limit": 20}})
+        r = c.schedules.create("w", self.TRIGGER)
+        self.assertEqual((r.code, r.details), ("workflow_schedule.limit_reached", {"limit": 20}))
+
+
+class LoopTypesTests(unittest.TestCase):
+    DEF = {
+        "name": "suppliers",
+        "steps": {"search": {"kind": "research", "query": "x", "output_schema": {"type": "object"}}},
+        "loops": {
+            "find": {
+                "steps": ["search"],
+                "max_rounds": 4,
+                "until": {"ref": "search.output_data", "path": "suppliers", "count_gte": 10},
+                "carry": {"search": {"previous": "search.output_data"}},
+                "on_max_rounds": "fail",
+            }
+        },
+        "outputs": ["find.search.output_data"],
+    }
+
+    def test_definition_with_loop_is_sent_as_written(self):
+        from valyu import WorkflowDefinition, WorkflowLoop  # noqa: F401
+
+        c, s = _client(body={"ok": True})
+        c.definitions.validate(self.DEF)
+        self.assertEqual(_last(s)[2]["json"]["definition"]["loops"], self.DEF["loops"])
+
+    def test_verify_loop_with_list_carry_and_pdf_output_is_sent_as_written(self):
+        definition = {
+            "name": "market",
+            "steps": {
+                "market": {"kind": "research", "query": "x"},
+                "note": {"kind": "output", "type": "pdf", "program": "agent", "inputs": ["loop1.market.report"]},
+            },
+            "loops": {
+                "loop1": {
+                    "steps": ["market"],
+                    "max_rounds": 4,
+                    "until": {"verify": {"ref": "market.report", "tier": "standard"}},
+                    "carry": {"market": {"previous": ["market.report", "loop1_until.findings"]}},
+                }
+            },
+            "outputs": ["note.file"],
+        }
+        c, s = _client(body={"ok": True})
+        c.definitions.validate(definition)
+        sent = _last(s)[2]["json"]["definition"]
+        self.assertEqual(sent["loops"]["loop1"]["carry"]["market"]["previous"], ["market.report", "loop1_until.findings"])
+        self.assertEqual(sent["steps"]["note"]["type"], "pdf")
+        self.assertNotIn("instructions", sent["steps"]["note"])
+
+    def test_types_accept_list_carry_and_pdf(self):
+        from typing import get_args
+
+        from valyu.types.workflows import WorkflowLoopCarry, WorkflowOutputType
+
+        self.assertIn("pdf", get_args(WorkflowOutputType))
+        self.assertEqual(WorkflowLoopCarry.__annotations__["previous"].__args__[1].__origin__, list)
+
+    def test_run_payload_with_loops_parses(self):
+        from valyu import WorkflowRunLoopView, WorkflowStepLoopMark  # noqa: F401
+
+        body = {
+            "id": "wfr_1",
+            "steps": [
+                {"id": "search__r1", "status": "done", "loop": {"id": "find", "step": "search", "round": 1, "of": 4}},
+                {"id": "search__r2", "status": "skipped", "skip_reason": "loop_condition_met",
+                 "loop": {"id": "find", "step": "search", "round": 2, "of": 4}},
+            ],
+            "loops": [{"id": "find", "steps": ["search"], "max_rounds": 4, "rounds_run": 1, "stop": "condition_met",
+                       "value": 12, "until": {"step": "search__r1", "path": "suppliers", "count_gte": 10}}],
+        }
+        c, _ = _client(body=body)
+        r = c.runs.get("wfr_1")
+        self.assertEqual(r.data["loops"][0]["stop"], "condition_met")
+        self.assertEqual(r.data["steps"][1]["skip_reason"], "loop_condition_met")

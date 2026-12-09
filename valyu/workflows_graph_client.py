@@ -185,7 +185,8 @@ class WorkflowDefinitionsClient(_GraphBase):
 
     def validate(self, definition: Union[WorkflowDefinition, Dict[str, Any]]) -> WorkflowApiResponse:
         """Compile a definition. Stores nothing. A bad definition is `success=True`
-        with `data["ok"] == False` and `data["errors"]`."""
+        with `data["ok"] == False` and `data["errors"]`. A newer server also gives
+        `data["suggestions"]`: advice to add a verify step (see `WorkflowSuggestion`). It never blocks a save."""
         return self._call("POST", "/validate", json={"definition": definition})
 
     def save(
@@ -195,7 +196,8 @@ class WorkflowDefinitionsClient(_GraphBase):
         layout: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> WorkflowApiResponse:
         """Save the next version of a definition (the server sets `version`).
-        `base_version` makes a lost race a 409 `workflow_definition.version_conflict`."""
+        `base_version` makes a lost race a 409 `workflow_definition.version_conflict`.
+        A newer server also gives `data["suggestions"]` (see `WorkflowSuggestion`)."""
         return self._call(
             "POST",
             "",
@@ -210,13 +212,16 @@ class WorkflowDefinitionsClient(_GraphBase):
         name: str,
         layout: Dict[str, Dict[str, float]],
         version: Optional[int] = None,
+        dismissed: Optional[Dict[str, str]] = None,
     ) -> WorkflowApiResponse:
-        """Change the editor positions of steps. Does not change the compile digest."""
+        """Change the editor positions of steps. Does not change the compile digest.
+        `dismissed` (a newer server) holds the suggestions you dismissed: `{"<step>:<code>": "<inputs_key>"}`
+        from `data["suggestions"]`. It replaces the saved set; `{}` clears it. Leave it out to keep the saved set."""
         try:
             path = f"/{_segment(name)}/layout"
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
-        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version}))
+        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version, "dismissed": dismissed}))
 
     def fork(
         self,
@@ -348,7 +353,7 @@ class WorkflowRunsClient(_GraphBase):
     def get(self, run_id: str) -> WorkflowApiResponse:
         """Read a run. `data["status"]` is queued, running, awaiting_input, completed,
         failed or cancelled. `data["pending_checkpoints"]` lists each checkpoint that
-        waits for you. `data["cost"]` gives USD and credits. A completed run also has `outputs`."""
+        waits for you. `data["cost"]` gives USD and credits. `data["trigger"]` says what started the run (`WorkflowRunTrigger`). `data["previous_run_id"]` is the run that a `previous_run` binding read, when the definition uses one. A completed run also has `outputs`."""
         return self._with("GET", run_id, "")
 
     def wait(
@@ -437,6 +442,7 @@ class WorkflowRunsClient(_GraphBase):
         context: Optional[List[Dict[str, Any]]] = None,
         data: Optional[List[Dict[str, Any]]] = None,
         note: Optional[str] = None,
+        items: Optional[Dict[str, Any]] = None,
     ) -> WorkflowApiResponse:
         """Send the review of a checkpoint and release it (POST .../confirm).
 
@@ -446,11 +452,17 @@ class WorkflowRunsClient(_GraphBase):
             context: Extra context: `{name, text?, upload_id?}`.
             data: List edits: `{base, version_ref, rows}`. `base` is `<step>.output_data`, or the `ref` of the checkpoint read, unchanged. `rows` replace the whole list.
             note: A note for the record.
+            items: Per-item review, only for a checkpoint that reviews a for-each step (the checkpoint read
+                has `item_steps`, each with `items`, and each item has `key`, `status` and `decision`):
+                `{"approve_all": True}` approves every done item that has no decision of its own, and
+                `{"decisions": [{"step", "key", "decision": "approve" | "drop" | "edit", "base"?,
+                "report_markdown"?, "data"?}]}` decides items one by one. For `edit`, `base` is the
+                `version_ref` of the item that you read.
         """
         return self._with(
             "POST", run_id, "/checkpoints/{}/confirm", seg=checkpoint_id,
             json=_drop_none(
-                {"revision": revision, "outputs": outputs, "context": context, "data": data, "note": note}
+                {"revision": revision, "outputs": outputs, "context": context, "data": data, "items": items, "note": note}
             ),
         )
 
@@ -501,6 +513,185 @@ class WorkflowRunsClient(_GraphBase):
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
         return self._call(method, path, json=json, params=params)
+
+
+_UNSET: Any = object()
+
+
+class WorkflowSchedulesClient(_GraphBase):
+    """Run a saved workflow on a schedule: create, read, change, pause, resume, run now, delete.
+
+    A schedule runs one saved version of a workflow with fixed inputs. A schedule takes no
+    `tier` (set it on each verify step) and no upload in `inputs`.
+    A step that needs `allow_publish` or `allow_ultrasearch` needs the consent at create.
+
+    `webhook_url` makes each run of the schedule send its webhooks to that URL. The create, and an
+    update with a new URL, return `data["webhook_secret"]` once: keep it. A read or a list never shows it.
+    """
+
+    def _path(self, schedule_id: str, tail: str = "") -> str:
+        return f"/schedules/{_segment(schedule_id)}{tail}"
+
+    @staticmethod
+    def _options(
+        modules: Optional[Dict[str, bool]],
+        run_name: Optional[str],
+        allow_publish: Optional[bool],
+        allow_ultrasearch: Optional[bool],
+        missed_policy: Optional[str],
+    ) -> Dict[str, Any]:
+        return {
+            "modules": modules,
+            "run_name": run_name,
+            "allow_publish": allow_publish,
+            "allow_ultrasearch": allow_ultrasearch,
+            "missed_policy": missed_policy,
+        }
+
+    def preview(
+        self,
+        trigger: Optional[Dict[str, Any]] = None,
+        cadence: Optional[Dict[str, Any]] = None,
+        timezone: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """The next 5 fire times of a cadence. Saves nothing. Give `trigger`
+        (`{"kind": "schedule", "cadence": {...}, "timezone": "Europe/London"}`) or `cadence` and
+        `timezone`. `data["next_fires"]` lists ISO times."""
+        return self._call(
+            "POST", "/schedules/preview",
+            json=_drop_none({"trigger": trigger, "cadence": cadence, "timezone": timezone}),
+        )
+
+    def create(
+        self,
+        workflow: str,
+        trigger: Dict[str, Any],
+        inputs: Optional[Dict[str, Any]] = None,
+        version: Optional[int] = None,
+        owner_org: Optional[str] = None,
+        name: Optional[str] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        run_name: Optional[str] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+        missed_policy: Optional[str] = None,
+        enabled: Optional[bool] = None,
+        webhook_url: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Create a schedule. `trigger` is `{"kind": "schedule", "cadence": {"every": "day",
+        "at": "09:00"}, "timezone": "Europe/London"}` (a cadence can also be
+        `{"cron": "0 9 * * 1-5"}`) or `{"kind": "manual"}`. The schedule pins the version
+        (the latest when you give none). `missed_policy` is "skip" (the default) or "run_once".
+        `enabled=False` creates it paused. `data["next_fires"]` lists the next 5 fire times.
+        `webhook_url` (HTTPS, at most 2000 characters) sends the run webhooks of each run that the schedule
+        starts; the answer has `data["webhook_secret"]` once.
+        An error uses the codes `workflow_schedule.invalid` (see `fields`),
+        `workflow_schedule.monitor_conflict` and `workflow_schedule.limit_reached`."""
+        body = _drop_none(
+            {
+                "workflow": workflow,
+                "version": version,
+                "owner_org": owner_org,
+                "name": name,
+                "inputs": inputs,
+                "trigger": trigger,
+                "enabled": enabled,
+                "webhook_url": webhook_url,
+                **self._options(modules, run_name, allow_publish, allow_ultrasearch, missed_policy),
+            }
+        )
+        return self._call("POST", "/schedules", json=body)
+
+    def list(
+        self,
+        status: Optional[str] = None,
+        workflow: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List your schedules, newest first (`limit` 1 to 100; follow `next_cursor`).
+        `status` is active, paused, paused_failures, paused_credits or paused_definition."""
+        return self._call(
+            "GET", "/schedules",
+            params={"status": status, "workflow": workflow, "limit": limit, "cursor": cursor},
+        )
+
+    def get(self, schedule_id: str) -> WorkflowApiResponse:
+        """Read a schedule. It has `status`, `next_run_at`, `last_runs` (the 5 newest),
+        `needs_allow_publish` and `needs_allow_ultrasearch`."""
+        try:
+            return self._call("GET", self._path(schedule_id))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def update(
+        self,
+        schedule_id: str,
+        name: Optional[str] = None,
+        version: Optional[int] = None,
+        inputs: Optional[Dict[str, Any]] = None,
+        trigger: Optional[Dict[str, Any]] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        run_name: Optional[str] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+        missed_policy: Optional[str] = None,
+        webhook_url: Optional[str] = _UNSET,
+    ) -> WorkflowApiResponse:
+        """Change a schedule. Only the fields that you give change. The workflow of a
+        schedule is fixed; a new `version` is the only change of definition.
+        `webhook_url`: a new URL returns `data["webhook_secret"]` once (new runs use it; a run that
+        already started keeps its old secret). The same URL again changes nothing and returns no secret.
+        `webhook_url=None` removes the URL. Leave it out to keep it."""
+        body = _drop_none(
+            {
+                "name": name,
+                "version": version,
+                "inputs": inputs,
+                "trigger": trigger,
+                **self._options(modules, run_name, allow_publish, allow_ultrasearch, missed_policy),
+            }
+        )
+        if webhook_url is not _UNSET:
+            body["webhook_url"] = webhook_url  # None is sent as null: it removes the URL
+        try:
+            return self._call("PATCH", self._path(schedule_id), json=body)
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def pause(self, schedule_id: str) -> WorkflowApiResponse:
+        """Pause a schedule. It stops firing until you resume it."""
+        try:
+            return self._call("POST", self._path(schedule_id, "/pause"))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def resume(self, schedule_id: str) -> WorkflowApiResponse:
+        """Resume a paused schedule (also one that the API paused: see `pause_reason`).
+        The API checks the pinned version, the inputs and the consents again."""
+        try:
+            return self._call("POST", self._path(schedule_id, "/resume"))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def run_now(self, schedule_id: str, idempotency_key: Optional[str] = None) -> WorkflowApiResponse:
+        """Start one run now with the settings of the schedule. This reserves spend.
+        The timing of the schedule does not change. `data["run_id"]` is the run.
+        A repeat with the same `idempotency_key` (8 to 128 characters) returns the same run."""
+        try:
+            return self._call(
+                "POST", self._path(schedule_id, "/run-now"),
+                headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
+            )
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+
+    def delete(self, schedule_id: str) -> WorkflowApiResponse:
+        """Delete a schedule. A run that it started is not affected."""
+        try:
+            return self._call("DELETE", self._path(schedule_id))
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
 
 
 def file_input(

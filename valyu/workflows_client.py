@@ -4,7 +4,7 @@ Workflows Client for Valyu SDK
 Two APIs share the /workflows root:
 
 - Graph workflows (new): `client.workflows.definitions` and
-  `client.workflows.runs`. See valyu/workflows_graph_client.py.
+  `client.workflows.runs` and `client.workflows.schedules`. See valyu/workflows_graph_client.py.
 - Task templates (DEPRECATED): the methods list, get, versions, preview, create,
   update and delete on this client. They keep working and emit a
   DeprecationWarning. Task templates were DeepResearch starting points with
@@ -18,6 +18,7 @@ from valyu._errors import error_message
 from valyu.workflows_graph_client import (
     WorkflowDefinitionsClient,
     WorkflowRunsClient,
+    WorkflowSchedulesClient,
     file_input,
 )
 from valyu.types.workflows import (
@@ -41,6 +42,7 @@ class WorkflowsClient:
         self._session = parent._session
         self.definitions = WorkflowDefinitionsClient(parent)
         self.runs = WorkflowRunsClient(parent)
+        self.schedules = WorkflowSchedulesClient(parent)
 
     @staticmethod
     def _deprecated(old: str, new: str) -> None:

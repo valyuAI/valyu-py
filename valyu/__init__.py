@@ -1,4 +1,4 @@
-__version__ = "2.14.3"
+__version__ = "2.14.6"
 
 from .types.response import SearchResponse
 from .types.contents import (
@@ -69,11 +69,25 @@ from .types.workflows import (
     WorkflowStepSettings,
     WorkflowCustomAgent,
     WorkflowForEach,
+    WorkflowLoop,
+    WorkflowLoopUntil,
+    WorkflowLoopCarry,
+    WorkflowRunLoopView,
+    WorkflowStepLoopMark,
     WorkflowIssue,
     WorkflowEstimate,
     WorkflowRunCost,
     WorkflowRunStatus,
     WorkflowStepStatus,
+    WorkflowRunTrigger,
+    WorkflowRunWebhookPayload,
+    WorkflowPreviousRun,
+    WorkflowListItem,
+    WorkflowInputDef,
+    WorkflowSuggestion,
+    WorkflowSchedule,
+    WorkflowScheduleStatus,
+    WorkflowMissedPolicy,
 )
 from .types.rate_limit import RateLimitDetail, RateLimitInfo
 from .types.warning import ResponseWarning
@@ -150,10 +164,24 @@ __all__ = [
     "WorkflowStepSettings",
     "WorkflowCustomAgent",
     "WorkflowForEach",
+    "WorkflowLoop",
+    "WorkflowLoopUntil",
+    "WorkflowLoopCarry",
+    "WorkflowRunLoopView",
+    "WorkflowStepLoopMark",
     "WorkflowIssue",
     "WorkflowEstimate",
     "WorkflowRunCost",
     "WorkflowRunStatus",
+    "WorkflowRunTrigger",
+    "WorkflowRunWebhookPayload",
+    "WorkflowPreviousRun",
+    "WorkflowListItem",
+    "WorkflowInputDef",
+    "WorkflowSuggestion",
+    "WorkflowSchedule",
+    "WorkflowScheduleStatus",
+    "WorkflowMissedPolicy",
     "WorkflowStepStatus",
     "Valyu",
     "AsyncValyu",
