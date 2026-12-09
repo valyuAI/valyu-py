@@ -49,15 +49,15 @@ def normalize_highlights(
             return None, (
                 "Invalid highlights option(s): "
                 + ", ".join(str(k) for k in unknown)
-                + ". Allowed keys: max_characters, query."
+                + ". Allowed keys: max_characters, query"
             )
         options = {k: v for k, v in highlights.items() if v is not None}
     else:
-        return None, "highlights must be a bool or an object with max_characters and query."
+        return None, "highlights must be a bool or an object with max_characters and query"
 
     if fast_mode or url_only:
         flag = "fast_mode" if fast_mode else "url_only"
-        return None, f"highlights cannot be used with {flag}."
+        return None, f"highlights cannot be used with {flag}"
 
     max_characters = options.get("max_characters")
     if max_characters is not None and (
@@ -67,7 +67,7 @@ def normalize_highlights(
     ):
         return None, (
             "highlights.max_characters must be an integer from "
-            f"{HIGHLIGHTS_MIN_CHARACTERS} to {HIGHLIGHTS_MAX_CHARACTERS}."
+            f"{HIGHLIGHTS_MIN_CHARACTERS} to {HIGHLIGHTS_MAX_CHARACTERS}"
         )
 
     hl_query = options.get("query")
@@ -75,7 +75,7 @@ def normalize_highlights(
         not isinstance(hl_query, str) or len(hl_query) > HIGHLIGHTS_MAX_QUERY_LENGTH
     ):
         return None, (
-            f"highlights.query must be a string of at most {HIGHLIGHTS_MAX_QUERY_LENGTH} characters."
+            f"highlights.query must be a string of at most {HIGHLIGHTS_MAX_QUERY_LENGTH} characters"
         )
 
     return (options if options else True), None
