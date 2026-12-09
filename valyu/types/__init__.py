@@ -3,6 +3,7 @@ from .warning import ResponseWarning
 from .response import (
     SearchResponse,
     SearchResult,
+    HighlightsConfig,
     SearchType,
     HistoricalCacheStrict,
     ResultsBySource,
@@ -76,6 +77,7 @@ __all__ = [
     "ResponseWarning",
     "SearchResponse",
     "SearchResult",
+    "HighlightsConfig",
     "SearchType",
     "HistoricalCacheStrict",
     "ResultsBySource",

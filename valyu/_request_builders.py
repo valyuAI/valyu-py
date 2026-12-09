@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from valyu.types.answer import SUPPORTED_COUNTRY_CODES
 from valyu.types.contents import ContentsResponseLength, ExtractEffort
 from valyu.types.response import (
+    HighlightsConfig,
     HistoricalCacheStrict,
     ResultsBySource,
     SearchResponse,
@@ -18,11 +19,76 @@ from valyu.types.response import (
 from valyu.validation import format_validation_error, validate_sources
 
 
+HIGHLIGHTS_MIN_CHARACTERS = 500
+HIGHLIGHTS_MAX_CHARACTERS = 25000
+HIGHLIGHTS_MAX_QUERY_LENGTH = 1000
+_HIGHLIGHTS_KEYS = ("max_characters", "query")
+
+
+def normalize_highlights(
+    highlights: Union[bool, Dict[str, Any], HighlightsConfig, None],
+    fast_mode: bool = False,
+    url_only: bool = False,
+) -> Tuple[Union[bool, Dict[str, Any], None], Optional[str]]:
+    """Return ``(value_to_send, error)``.
+
+    ``value_to_send`` is ``None`` when the field must not be sent (highlights
+    is ``None`` or ``False``). Otherwise it is ``True`` or a dict that holds
+    only the keys the caller set.
+    """
+    if highlights is None or highlights is False:
+        return None, None
+
+    if isinstance(highlights, HighlightsConfig):
+        options: Dict[str, Any] = highlights.model_dump(exclude_none=True)
+    elif highlights is True:
+        options = {}
+    elif isinstance(highlights, dict):
+        unknown = sorted(k for k in highlights if k not in _HIGHLIGHTS_KEYS)
+        if unknown:
+            return None, (
+                "Invalid highlights option(s): "
+                + ", ".join(str(k) for k in unknown)
+                + ". Allowed keys: max_characters, query."
+            )
+        options = {k: v for k, v in highlights.items() if v is not None}
+    else:
+        return None, "highlights must be a bool or an object with max_characters and query."
+
+    if fast_mode or url_only:
+        flag = "fast_mode" if fast_mode else "url_only"
+        return None, f"highlights cannot be used with {flag}."
+
+    max_characters = options.get("max_characters")
+    if max_characters is not None and (
+        isinstance(max_characters, bool)
+        or not isinstance(max_characters, int)
+        or not HIGHLIGHTS_MIN_CHARACTERS <= max_characters <= HIGHLIGHTS_MAX_CHARACTERS
+    ):
+        return None, (
+            "highlights.max_characters must be an integer from "
+            f"{HIGHLIGHTS_MIN_CHARACTERS} to {HIGHLIGHTS_MAX_CHARACTERS}."
+        )
+
+    hl_query = options.get("query")
+    if hl_query is not None and (
+        not isinstance(hl_query, str) or len(hl_query) > HIGHLIGHTS_MAX_QUERY_LENGTH
+    ):
+        return None, (
+            f"highlights.query must be a string of at most {HIGHLIGHTS_MAX_QUERY_LENGTH} characters."
+        )
+
+    return (options if options else True), None
+
+
 def validate_search_inputs(
     query: str,
     included_sources: Optional[List[str]],
     excluded_sources: Optional[List[str]],
     country_code: Optional[str],
+    highlights: Union[bool, Dict[str, Any], HighlightsConfig, None] = None,
+    fast_mode: bool = False,
+    url_only: bool = False,
 ) -> Optional[SearchResponse]:
     """Return a populated SearchResponse if validation fails, otherwise None."""
     if included_sources is not None:
@@ -53,6 +119,14 @@ def validate_search_inputs(
             ),
         )
 
+    _, highlights_error = normalize_highlights(highlights, fast_mode, url_only)
+    if highlights_error is not None:
+        return _search_error(
+            query,
+            tx_id="validation-error-highlights",
+            error=highlights_error,
+        )
+
     return None
 
 
@@ -78,6 +152,7 @@ def build_search_payload(
     historical_cache_strict: Optional[HistoricalCacheStrict] = None,
     include_abstracts: bool = False,
     include_image_links: bool = True,
+    highlights: Union[bool, Dict[str, Any], HighlightsConfig, None] = None,
 ) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "query": query,
@@ -115,6 +190,9 @@ def build_search_payload(
         payload["source_biases"] = source_biases
     if instructions is not None:
         payload["instructions"] = instructions
+    highlights_value, _ = normalize_highlights(highlights, fast_mode, url_only)
+    if highlights_value is not None:
+        payload["highlights"] = highlights_value
     return payload
 
 

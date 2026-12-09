@@ -48,6 +48,7 @@ from valyu.types.contents import (
     ExtractEffort,
 )
 from valyu.types.response import (
+    HighlightsConfig,
     HistoricalCacheStrict,
     ResultsBySource,
     SearchResponse,
@@ -207,6 +208,7 @@ class AsyncValyu:
         historical_cache_strict: Optional[HistoricalCacheStrict] = None,
         include_abstracts: bool = False,
         include_image_links: bool = True,
+        highlights: Union[bool, Dict[str, Any], HighlightsConfig, None] = None,
     ) -> Optional[SearchResponse]:
         """
         Async version of ``Valyu.search``. See :py:meth:`Valyu.search`
@@ -219,6 +221,9 @@ class AsyncValyu:
                 included_sources=included_sources,
                 excluded_sources=excluded_sources,
                 country_code=country_code,
+                highlights=highlights,
+                fast_mode=fast_mode,
+                url_only=url_only,
             )
             if invalid is not None:
                 return invalid
@@ -245,6 +250,7 @@ class AsyncValyu:
                 historical_cache_strict=historical_cache_strict,
                 include_abstracts=include_abstracts,
                 include_image_links=include_image_links,
+                highlights=highlights,
             )
 
             # A 429 here means the search was never run and never billed,

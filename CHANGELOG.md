@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.4
+
+- `search()` accepts a new `highlights` argument, on `Valyu` and `AsyncValyu`. Pass `True`, or an object with optional `max_characters` (integer, 500 to 25000) and `query` (string, up to 1000 characters). A result then has `highlights` (verbatim passages in page order) and `highlight_scores` (0 to 1, same order) and has no `content`. The SDK sends the field only when you set it. It returns an error response before any request is sent if the options are not valid, or if `highlights` is used with `fast_mode` or `url_only`.
+- `SearchResult.content` is now optional, and `SearchResult` has the new optional fields `highlights` and `highlight_scores`. New exported `HighlightsConfig` type.
+- Use `highlights` only after the API release that supports it is live on production.
+
 ## 2.14.3
 
 - New graph workflows API: `workflows.definitions` and `workflows.runs`. Definitions: `list`, `get`, `versions`, `validate`, `save` (also `create`), `set_layout`, `fork`, `share`, `delete` and `programs`. Runs: `estimate`, `start`, `get`, `wait` (poll until the run ends or waits at a checkpoint), `list`, `cancel`, `retry` (by step or by for-each item), `step_data`, `step_report`, `step_items`, `get_checkpoint`, `approve_checkpoint` and `download_output`. For file inputs: `workflows.sign_upload()`, `workflows.upload_file()` and `workflows.file_input()`. Each method returns a `WorkflowApiResponse` with `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its code, step and path, for example `ref_old_form (step F1, path steps.F1.inputs.0)`.
