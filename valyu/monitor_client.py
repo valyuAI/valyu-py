@@ -388,10 +388,8 @@ class MonitorClient:
         ``email_alerts=True`` emails each match, or one digest email per run when
         ``digest`` is set and research is off.
 
-        Any API key can create a monitor, including a budget-capped one; the
-        monitor's charges count against the cap of the key that created it. A 402
-        with ``code`` ``"spend_cap_reached"`` (raise the key's spend cap) or
-        ``"insufficient_credits"`` (top up) means today's charge cannot be paid.
+        Creating a monitor, or turning research or JSON output on, needs an API
+        key without a spend cap.
 
         Monitor is available on every plan until 1 January 2027, billed in credits;
         from then it needs a subscription plan, and an organisation without one gets
@@ -525,10 +523,7 @@ class MonitorClient:
     def resume(self, monitor_id: str) -> MonitorResponse:
         """Resume a paused monitor (``update(monitor_id, active=True)``).
 
-        Returns a 402 with ``code`` ``"spend_cap_reached"`` or ``"insufficient_credits"``
-        when the creating key's spend cap or the organisation's balance cannot pay
-        today's charge: raise the key's spend cap or top up, then resume again. From
-        1 January 2027 an organisation without a subscription plan gets a 403
+        From 1 January 2027 an organisation without a subscription plan gets a 403
         ``"subscription_required"`` with ``recovery["upgrade_url"]``.
         """
         return self.update(monitor_id, active=True)

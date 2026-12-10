@@ -126,39 +126,39 @@ def test_monitor_create_retries_429_and_parses_rfc9457_problem():
     assert err.field_errors is not None and err.field_errors[0].field == "query"
 
 
-SPEND_CAP_HINT = "Raise this key's spend cap on the API keys page, then resume the monitor."
+SUBSCRIPTION_HINT = "Subscribe to a plan on the billing page, then retry."
 
 
 @pytest.mark.parametrize(
     "body, expected_error",
     [
         (
-            {"code": "spend_cap_reached", "detail": "Spend cap reached", "hint": SPEND_CAP_HINT},
-            f"Spend cap reached. {SPEND_CAP_HINT}",
+            {"code": "subscription_required", "detail": "Subscription required", "hint": SUBSCRIPTION_HINT},
+            f"Subscription required. {SUBSCRIPTION_HINT}",
         ),
-        ({"code": "spend_cap_reached", "detail": "Spend cap reached"}, "Spend cap reached"),
+        ({"code": "subscription_required", "detail": "Subscription required"}, "Subscription required"),
     ],
 )
 def test_monitor_failure_error_carries_the_problem_hint(body, expected_error):
-    """`error` must say what to do next, not just "Spend cap reached".
+    """`error` must say what to do next, not just "Subscription required".
 
     Fails if the hint is dropped from `error` (callers who only log `error` lose the
     fix) or if a problem without a hint gets a dangling suffix.
     """
     client, session = _make_client()
-    session.post.return_value = _mock_response(402, body)
+    session.post.return_value = _mock_response(403, body)
 
     res = client.monitor.create("q")
 
     assert res.success is False
-    assert res.status_code == 402
-    assert res.code == "spend_cap_reached"
+    assert res.status_code == 403
+    assert res.code == "subscription_required"
     assert res.error == expected_error
     assert res.hint == body.get("hint")
 
 
 @pytest.mark.parametrize(
-    "reason", [None, "spend_cap_reached", "insufficient_credits", "subscription_required", "some_future_reason"]
+    "reason", [None, "subscription_required", "some_future_reason"]
 )
 def test_monitor_paused_reason_parses_known_and_future_values(reason):
     """`paused_reason` tells the caller why the system paused a monitor.

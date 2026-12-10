@@ -41,7 +41,7 @@ MonitorAlertStatus = Union[
 ]
 # Why the system paused a monitor; None while active or when you paused it yourself.
 MonitorPausedReason = Union[
-    Literal["spend_cap_reached", "insufficient_credits", "subscription_required"], str
+    Literal["subscription_required"], str
 ]
 
 
@@ -142,11 +142,10 @@ class Monitor(_MonitorModel):
     (create with ``webhook_url``, an update that changes ``webhook_url``, and
     ``rotate_webhook_secret``). Store it then; it is never shown again.
     ``digest`` and ``deep_research`` are each ``None`` when that feature is off.
-    ``paused_reason`` is set only when the system paused the monitor because the
-    key that created it reached its spend cap (``"spend_cap_reached"``) or the
-    organisation ran out of credits (``"insufficient_credits"``) or, from
-    1 January 2027, has no subscription plan (``"subscription_required"``). It is ``None``
-    while the monitor is active and when you paused it yourself.
+    ``paused_reason`` says why the system paused the monitor, for example
+    ``"subscription_required"`` from 1 January 2027 when the organisation has no
+    subscription plan. It is ``None`` while the monitor is active and when you
+    paused it yourself.
     """
 
     id: str
