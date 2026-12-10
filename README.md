@@ -30,7 +30,7 @@ for result in response.results:
     print(result.title, result.url)
 ```
 
-Get **$10 free credits** when you sign up at [platform.valyu.ai](https://platform.valyu.ai). No credit card required.
+Get **free credits** when you sign up at [platform.valyu.ai](https://platform.valyu.ai). No credit card required.
 
 ## APIs
 
@@ -357,6 +357,131 @@ valyu.workflows.create(
 
 </details>
 
+### Monitor
+
+A monitor is a standing query. Every newly processed item (arXiv, PubMed, bioRxiv, medRxiv, ChemRxiv, ClinicalTrials.gov, US and EU patents) is scored against it, and a match is recorded as an alert. Monitor is available on every plan until 1 January 2027, billed in credits; from then it needs a subscription plan. Any API key works, including a budget-capped one: a monitor's charges count against the cap of the key that created it, so a capped key is the recommended way to bound what a monitor can spend.
+
+A monitor has three independent features. Each is off (`None`) by default:
+
+- `digest`: when you hear about matches. Off delivers each match as it happens; an object batches them into a digest, for example `{"every": "day", "at": "09:00", "timezone": "Europe/London"}`.
+- `deep_research`: an object (for example `{"mode": "fast"}`, or `{}` for the defaults) starts a paid DeepResearch task per match, or one per digest run when `digest` is set.
+- `extract`: structured JSON per match (see below).
+
+```python
+created = valyu.monitor.create(
+    "in vivo CRISPR base editing",
+    name="CRISPR delivery",
+    sources=["arxiv", "pubmed", "patents_us"],
+    webhook_url="https://example.com/hooks/valyu",
+)
+if not created.success:
+    raise RuntimeError(f"{created.status_code} {created.code}: {created.error}")
+monitor = created.monitor
+secret = monitor.webhook_secret  # returned only once: store it now
+
+monitors = valyu.monitor.list(limit=20)
+valyu.monitor.pause(monitor.id)   # same as update(monitor.id, active=False)
+valyu.monitor.resume(monitor.id)  # same as update(monitor.id, active=True)
+
+alerts = valyu.monitor.alerts.list(monitor_id=monitor.id, status="alert_only", limit=10)
+for alert in alerts.alerts:
+    print(alert.score, alert.item.title, alert.item.url)
+
+# Tell the monitor whether an alert was a real match.
+valyu.monitor.feedback.submit(alerts.alerts[0].id, is_match=False, feedback="Only mentioned in passing")
+```
+
+**Cost.** An active monitor is billed daily for each source it watches: arxiv 40 credits, pubmed 20, each of the other six 5. Pin `sources`: omitting it watches all 8 for 90 credits a day.
+
+**Digest.** `email_alerts=True` emails each match as it happens. A monitor with a `digest` and research off instead sends one digest email per run, and one `monitor.digest` webhook, with that run's matches. `every` is `"day"`, `"week"` or `"month"`; `days` picks the weekdays (1 Mon to 7 Sun) or days of the month (1 to 28) for the last two:
+
+```python
+digest = valyu.monitor.create(
+    "solid-state battery electrolytes",
+    sources=["arxiv", "chemrxiv"],
+    digest={"every": "day", "at": "09:00", "timezone": "Europe/London"},
+    email_alerts=True,
+)
+print(digest.monitor.digest.next_run_at)  # next run, UTC
+
+# Add a DeepResearch report per digest run, then turn it off again.
+valyu.monitor.update(digest.monitor.id, email_alerts=False, deep_research={"mode": "fast"})
+valyu.monitor.update(digest.monitor.id, deep_research=None)
+
+# Back to each match as it happens.
+valyu.monitor.update(digest.monitor.id, digest=None)
+```
+
+A research digest delivers its matches with the report, so it cannot also set `email_alerts=True`.
+
+**JSON output.** Pass `extract={"schema": ...}` (a JSON Schema with `"type": "object"` or `"array"` at the top) and every match is read into it. The result is on the alert and the webhook as `extracted`. It costs 2 credits per match and cannot be combined with `deep_research` or `digest`.
+
+```python
+trials = valyu.monitor.create(
+    "Phase 3 trials of GLP-1 drugs",
+    sources=["clinicaltrials"],
+    extract={
+        "schema": {
+            "type": "object",
+            "properties": {
+                "sponsor": {"type": "string"},
+                "drug": {"type": "string"},
+                "enrollment": {"type": "integer", "nullable": True},
+            },
+        }
+    },
+)
+for alert in valyu.monitor.alerts.list(monitor_id=trials.monitor.id).alerts:
+    print(alert.extracted)  # {"sponsor": "...", "drug": "...", "enrollment": 450}
+```
+
+Other methods: `get`, `update`, `delete`, `test_webhook`, `rotate_webhook_secret`, `alerts.get`, and `feedback.get`, `feedback.list` and `feedback.delete`. Each returns a response model with `success` and `status_code`; a failure also carries `code`, `hint`, `retryable`, `request_id`, `field_errors` and `recovery`, and its `error` ends with the hint. Fields the SDK does not name yet are kept on the models, so read them with `getattr(alert, "field", None)`.
+
+**Spend caps and credits.** `create` and `resume` (`update(..., active=True)`) return a 402 when today's charge cannot be paid. `code` is `"spend_cap_reached"` when the key that created the monitor has reached its spend cap (raise the key's cap on the platform's API keys page), or `"insufficient_credits"` when the organisation is out of credits (top up). When this happens to a running monitor, the system pauses it and sets `monitor.paused_reason` to the same code; it is `None` while the monitor is active and when you paused it yourself. Fix the cause, then call `resume`.
+
+From 1 January 2027, every Monitor call (`create` and `resume` included) returns a 403 with `code` `"subscription_required"` for an organisation without a subscription plan, and `recovery["upgrade_url"]` links to the plans page. That organisation's running monitors pause with `paused_reason` `"subscription_required"`.
+
+```python
+res = valyu.monitor.resume(monitor.id)
+if res.status_code == 402:
+    print(res.code, res.hint)  # spend_cap_reached: raise the key's cap; insufficient_credits: top up
+```
+
+`create` retries a 429 itself. If a retried create returns `monitor_exists`, the first attempt succeeded and its webhook secret was lost with that response: call `valyu.monitor.rotate_webhook_secret(created.recovery["monitor_id"])` for a new one.
+
+**Webhooks.** Each delivery is signed twice with the same secret: with [Standard Webhooks](https://www.standardwebhooks.com/) headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) and with `X-Valyu-Signature` and `X-Valyu-Timestamp`. Verify the raw request body before parsing it. The verifiers return `False` for any missing or malformed input and never raise.
+
+```python
+from valyu import verify_monitor_webhook
+
+# Pass the request headers as they are (a dict, or a Flask, Django or Starlette headers object).
+ok = verify_monitor_webhook(request_body_bytes, request.headers, secret)
+
+# Or pass the Standard Webhooks values yourself.
+ok = verify_monitor_webhook(
+    request_body_bytes,
+    request.headers["webhook-signature"],
+    request.headers["webhook-timestamp"],
+    secret,
+    webhook_id=request.headers["webhook-id"],
+)
+```
+
+Both reject a timestamp more than 5 minutes from now; set `tolerance_seconds` to change the window, or `None` to turn the check off.
+
+**Clinical trials and patents.** Clinical trial alerts also carry `alert.clinical_trial`: `nct_id`, `is_new` (a new registration or an update), `overall_status`, `phases`, `enrollment`, `has_results` and `changes` (each tracked field that moved since the trial's previous revision, with `from` and `to`). One alert is one registry revision, so a study can alert more than once. Patent alerts carry `alert.patent`: `patent_uid`, `patent_number`, `kind_code`, `assignee`, `filing_date` and `ipc`. Clinical trials arrive daily, US patents weekly on Tuesdays and European patents on Wednesdays.
+
+**Webhook payloads.** The JSON body has one of four shapes:
+
+| `type` | Body |
+|---|---|
+| `monitor.alert` | `{type, monitor_id, alert}`: one match |
+| `monitor.digest` | `{type, monitor_id, deepresearch_id, alerts}`: one daily run; `deepresearch_id` is `null` when research is off |
+| `monitor.test` | `{type, monitor_id, sent_at}`: from `test_webhook` |
+| `monitor.paused` | `{type, monitor_id, paused_reason, paused_at}`: the system paused the monitor because the creating key reached its spend cap (`spend_cap_reached`), the organisation ran out of credits (`insufficient_credits`) or, from 1 January 2027, has no subscription plan (`subscription_required`); sent once per pause |
+
+Deliveries are at least once, so the same event can arrive more than once: dedupe on the `webhook-id` header.
+
 ### Data Sources
 
 List available data sources programmatically.
@@ -402,7 +527,7 @@ Search, answer and DeepResearch responses may also carry non-fatal `warnings` (a
 
 ### Rate limits
 
-A request that exceeds your plan's rate limit gets back HTTP 429. `search()`, `contents()`, `answer()`, `deepresearch.create()`, `batch.create()`, and `batch.add_tasks()` retry it automatically — a 429 means the request was never accepted or billed, so retrying is always safe. Each retry waits the amount of time the response asks for (capped at 60 seconds), up to `max_rate_limit_retries` attempts (default 2):
+A request that exceeds your plan's rate limit gets back HTTP 429. `search()`, `contents()`, `answer()`, `deepresearch.create()`, `deepresearch.edit()`, `deepresearch.restore_version()`, `batch.create()`, `batch.add_tasks()`, and `monitor.create()` retry it automatically: a 429 means the request was never accepted or billed, so retrying is always safe. Each retry waits the amount of time the response asks for (capped at 60 seconds), up to `max_rate_limit_retries` attempts (default 2):
 
 ```python
 valyu = Valyu(max_rate_limit_retries=5)  # default is 2; use 0 to disable retrying
