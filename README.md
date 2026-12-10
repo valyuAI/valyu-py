@@ -387,8 +387,9 @@ alerts = valyu.monitor.alerts.list(monitor_id=monitor.id, status="alert_only", l
 for alert in alerts.alerts:
     print(alert.score, alert.item.title, alert.item.url)
 
-# Tell the monitor whether an alert was a real match.
-valyu.monitor.feedback.submit(alerts.alerts[0].id, is_match=False, feedback="Only mentioned in passing")
+# Tell the monitor whether an alert was a real match (a new monitor has none yet).
+if alerts.alerts:
+    valyu.monitor.feedback.submit(alerts.alerts[0].id, is_match=False, feedback="Only mentioned in passing")
 ```
 
 **Cost.** An active monitor is billed daily for each source it watches: arxiv 40 credits, pubmed 20, each of the other six 5. Pin `sources`: omitting it watches all 8 for 90 credits a day.
