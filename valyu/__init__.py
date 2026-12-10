@@ -1,4 +1,4 @@
-__version__ = "2.14.3"
+__version__ = "2.15.0"
 
 from .types.response import SearchResponse
 from .types.contents import (
@@ -75,6 +75,36 @@ from .types.workflows import (
     WorkflowRunStatus,
     WorkflowStepStatus,
 )
+from .types.monitor import (
+    MonitorSource,
+    MonitorDigestEvery,
+    MonitorMode,
+    MonitorDigestConfig,
+    MonitorDeepResearchConfig,
+    MonitorAlertStatus,
+    MonitorPausedReason,
+    MonitorFieldError,
+    MonitorExtract,
+    MonitorPricing,
+    MonitorDigest,
+    MonitorDeepResearch,
+    Monitor,
+    MonitorAlertItem,
+    MonitorClinicalTrial,
+    MonitorClinicalTrialChange,
+    MonitorPatent,
+    MonitorFeedback,
+    MonitorAlert,
+    MonitorResponse,
+    MonitorListResponse,
+    MonitorDeleteResponse,
+    MonitorWebhookTestResponse,
+    MonitorAlertResponse,
+    MonitorAlertsListResponse,
+    MonitorFeedbackResponse,
+    MonitorFeedbackListResponse,
+    MonitorFeedbackDeleteResponse,
+)
 from .types.rate_limit import RateLimitDetail, RateLimitInfo
 from .types.warning import ResponseWarning
 from .exceptions import RateLimitError
@@ -83,7 +113,11 @@ from .async_api import AsyncValyu
 from .providers.openai import OpenAIProvider
 from .providers.anthropic import AnthropicProvider
 from .validation import validate_source, validate_sources, get_source_format_examples
-from .webhooks import verify_contents_webhook
+from .webhooks import (
+    verify_contents_webhook,
+    verify_monitor_webhook,
+    verify_monitor_webhook_headers,
+)
 
 __all__ = [
     "SearchResponse",
@@ -163,6 +197,36 @@ __all__ = [
     "validate_sources",
     "get_source_format_examples",
     "verify_contents_webhook",
+    "verify_monitor_webhook",
+    "verify_monitor_webhook_headers",
+    "MonitorSource",
+    "MonitorDigestEvery",
+    "MonitorMode",
+    "MonitorDigestConfig",
+    "MonitorDeepResearchConfig",
+    "MonitorAlertStatus",
+    "MonitorPausedReason",
+    "MonitorFieldError",
+    "MonitorExtract",
+    "MonitorPricing",
+    "MonitorDigest",
+    "MonitorDeepResearch",
+    "Monitor",
+    "MonitorAlertItem",
+    "MonitorClinicalTrial",
+    "MonitorClinicalTrialChange",
+    "MonitorPatent",
+    "MonitorFeedback",
+    "MonitorAlert",
+    "MonitorResponse",
+    "MonitorListResponse",
+    "MonitorDeleteResponse",
+    "MonitorWebhookTestResponse",
+    "MonitorAlertResponse",
+    "MonitorAlertsListResponse",
+    "MonitorFeedbackResponse",
+    "MonitorFeedbackListResponse",
+    "MonitorFeedbackDeleteResponse",
     "RateLimitDetail",
     "RateLimitInfo",
     "ResponseWarning",

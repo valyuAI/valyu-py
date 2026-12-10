@@ -46,6 +46,7 @@ from valyu.validation import validate_sources, format_validation_error
 from valyu.deepresearch_client import DeepResearchClient
 from valyu.batch_client import BatchClient
 from valyu.workflows_client import WorkflowsClient
+from valyu.monitor_client import MonitorClient
 
 
 class Valyu:
@@ -136,6 +137,9 @@ class Valyu:
 
         # Initialize Workflows client
         self.workflows = WorkflowsClient(self)
+
+        # Initialize Monitor client
+        self.monitor = MonitorClient(self)
 
     # ------------------------------------------------------------------
     # Lifecycle
