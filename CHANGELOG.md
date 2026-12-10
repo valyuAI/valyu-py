@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.15.1
+
+- Monitors work with every API key, including budget-capped keys. A monitor's charges count against the spend cap of the key that created it, so a capped key is the recommended way to bound what a monitor can spend.
+- `create()` and `resume()` can return a 402 with `code` `"spend_cap_reached"` (raise the creating key's spend cap) or `"insufficient_credits"` (top up) when today's charge cannot be paid. The failure's `error` ends with the API's hint on what to do.
+- `Monitor.paused_reason` and the `MonitorPausedReason` type name `"spend_cap_reached"` and `"insufficient_credits"` alongside `"subscription_required"`: the system pauses a running monitor when the creating key's cap or the organisation's balance cannot pay. `paused_reason` is `None` while the monitor is active and when you paused it yourself.
+- Documents the `monitor.paused` webhook event, `{type, monitor_id, paused_reason, paused_at}`, sent once per pause.
+
 ## 2.15.0
 
 - New Monitor API: `monitor.create`, `list`, `get`, `update`, `delete`, `test_webhook`, `rotate_webhook_secret`, and the shortcuts `pause(monitor_id)` and `resume(monitor_id)`. Alerts: `monitor.alerts.list` and `get`. Feedback: `monitor.feedback.submit`, `get`, `list` and `delete`. A monitor has three independent features, each `None` (off) by default: `digest` (batch matches into a digest, for example `digest={"every": "day", "at": "09:00", "timezone": "Europe/London"}`; off delivers each match as it happens), `deep_research` (a DeepResearch task per match or per digest run, for example `deep_research={"mode": "fast"}`, or `{}` for the defaults) and `extract`. On `update()`, `digest=None` and `deep_research=None` are sent as JSON null and turn the feature off. Each method returns a response model with `success` and `status_code`, and on failure `error`, `code`, `hint`, `retryable`, `request_id`, `field_errors`, `recovery` and, for a 429, `rate_limit`. `monitor.create()` retries a 429 like `search()`. When the API sends a `hint`, the failure's `error` ends with it.
