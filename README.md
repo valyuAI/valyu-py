@@ -359,7 +359,7 @@ valyu.workflows.create(
 
 ### Monitor
 
-A monitor is a standing query. Every newly processed item (arXiv, PubMed, bioRxiv, medRxiv, ChemRxiv, ClinicalTrials.gov, US and EU patents) is scored against it, and a match is recorded as an alert. Monitor is available on every plan until 1 January 2027, billed in credits; from then it needs a subscription plan. Creating a monitor, or turning research or JSON output on, needs an API key without a spend cap.
+A monitor is a standing query. Every newly processed item (arXiv, PubMed, bioRxiv, medRxiv, ChemRxiv, ClinicalTrials.gov, US and EU patents) is scored against it, and a match is recorded as an alert. Monitor is available on every plan until 1 January 2027, billed in credits; from then it needs a subscription plan. Any API key works, including a budget-capped one: a monitor's charges count against the cap of the key that created it, so a capped key is the recommended way to bound what a monitor can spend.
 
 A monitor has three independent features. Each is off (`None`) by default:
 
@@ -438,7 +438,15 @@ for alert in valyu.monitor.alerts.list(monitor_id=trials.monitor.id).alerts:
 
 Other methods: `get`, `update`, `delete`, `test_webhook`, `rotate_webhook_secret`, `alerts.get`, and `feedback.get`, `feedback.list` and `feedback.delete`. Each returns a response model with `success` and `status_code`; a failure also carries `code`, `hint`, `retryable`, `request_id`, `field_errors` and `recovery`, and its `error` ends with the hint. Fields the SDK does not name yet are kept on the models, so read them with `getattr(alert, "field", None)`.
 
+**Spend caps and credits.** `create` and `resume` (`update(..., active=True)`) return a 402 when today's charge cannot be paid. `code` is `"spend_cap_reached"` when the key that created the monitor has reached its spend cap (raise the key's cap on the platform's API keys page), or `"insufficient_credits"` when the organisation is out of credits (top up). When this happens to a running monitor, the system pauses it and sets `monitor.paused_reason` to the same code; it is `None` while the monitor is active and when you paused it yourself. Fix the cause, then call `resume`.
+
 From 1 January 2027, every Monitor call (`create` and `resume` included) returns a 403 with `code` `"subscription_required"` for an organisation without a subscription plan, and `recovery["upgrade_url"]` links to the plans page. That organisation's running monitors pause with `paused_reason` `"subscription_required"`.
+
+```python
+res = valyu.monitor.resume(monitor.id)
+if res.status_code == 402:
+    print(res.code, res.hint)  # spend_cap_reached: raise the key's cap; insufficient_credits: top up
+```
 
 `create` retries a 429 itself. If a retried create returns `monitor_exists`, the first attempt succeeded and its webhook secret was lost with that response: call `valyu.monitor.rotate_webhook_secret(created.recovery["monitor_id"])` for a new one.
 
@@ -464,13 +472,14 @@ Both reject a timestamp more than 5 minutes from now; set `tolerance_seconds` to
 
 **Clinical trials and patents.** Clinical trial alerts also carry `alert.clinical_trial`: `nct_id`, `is_new` (a new registration or an update), `overall_status`, `phases`, `enrollment`, `has_results` and `changes` (each tracked field that moved since the trial's previous revision, with `from` and `to`). One alert is one registry revision, so a study can alert more than once. Patent alerts carry `alert.patent`: `patent_uid`, `patent_number`, `kind_code`, `assignee`, `filing_date` and `ipc`. Clinical trials arrive daily, US patents weekly on Tuesdays and European patents on Wednesdays.
 
-**Webhook payloads.** The JSON body has one of three shapes:
+**Webhook payloads.** The JSON body has one of four shapes:
 
 | `type` | Body |
 |---|---|
 | `monitor.alert` | `{type, monitor_id, alert}`: one match |
 | `monitor.digest` | `{type, monitor_id, deepresearch_id, alerts}`: one daily run; `deepresearch_id` is `null` when research is off |
 | `monitor.test` | `{type, monitor_id, sent_at}`: from `test_webhook` |
+| `monitor.paused` | `{type, monitor_id, paused_reason, paused_at}`: the system paused the monitor because the creating key reached its spend cap (`spend_cap_reached`), the organisation ran out of credits (`insufficient_credits`) or, from 1 January 2027, has no subscription plan (`subscription_required`); sent once per pause |
 
 Deliveries are at least once, so the same event can arrive more than once: dedupe on the `webhook-id` header.
 
