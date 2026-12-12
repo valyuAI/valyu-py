@@ -187,12 +187,18 @@ class WorkflowActivationsClient(_GraphBase):
         sample: Optional[Dict[str, Any]] = None,
         *,
         confirm: bool,
+        idempotency_key: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """Start ONE REAL, PAID run from a sample (one value per input). `confirm=True` is required:
         the API refuses the call without it (`workflow_activation.confirm_required`), and nothing
-        starts. A test run does not count toward the daily cap."""
-        return self._by_id(
-            "POST", activation_id, "/test", json=_body(sample=sample, confirm=confirm)
+        starts. A test run does not count toward the daily cap. With `idempotency_key`
+        (8 to 128 characters), a repeat call returns the same run."""
+        try:
+            path = f"/activations/{_segment(activation_id)}/test"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call(
+            "POST", path, json=_body(sample=sample, confirm=confirm), headers=_idem(idempotency_key)
         )
 
     def preview_triggers(

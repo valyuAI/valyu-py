@@ -108,6 +108,9 @@ class ActivationsTests(unittest.TestCase):
         m, url, kw = _last(s)
         self.assertEqual((m, url), ("POST", f"{BASE}/wfa_1/test"))
         self.assertEqual(kw["json"], {"sample": {"company": "Acme"}, "confirm": True})
+        self.assertIsNone(kw["headers"])
+        c.activations.test("wfa_1", {"company": "Acme"}, confirm=True, idempotency_key="key-12345678")
+        self.assertEqual(_last(s)[2]["headers"], {"Idempotency-Key": "key-12345678"})
 
     def test_preview_triggers_uses_the_definitions_path(self):
         c, s = _client(body={"ok": True})
