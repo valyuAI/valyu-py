@@ -87,6 +87,11 @@ from .types.workflows import (
     WorkflowSchedule,
     WorkflowScheduleStatus,
     WorkflowMissedPolicy,
+    WorkflowTriggerBlock,
+    WorkflowActivation,
+    WorkflowActivationEvent,
+    WorkflowActivationStatus,
+    WorkflowActivationEventStatus,
 )
 from .types.monitor import (
     MonitorSource,
@@ -215,6 +220,11 @@ __all__ = [
     "WorkflowScheduleStatus",
     "WorkflowMissedPolicy",
     "WorkflowStepStatus",
+    "WorkflowTriggerBlock",
+    "WorkflowActivation",
+    "WorkflowActivationEvent",
+    "WorkflowActivationStatus",
+    "WorkflowActivationEventStatus",
     "Valyu",
     "AsyncValyu",
     "OpenAIProvider",
