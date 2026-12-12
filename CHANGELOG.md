@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.15.2
+
+Workflows catch up with the API. Existing methods, arguments and paths work as before; this release adds.
+
+- New canonical definition routes (`/v1/workflows/definitions...`). `definitions.list_page()` lists a page at a time (`q`, `scope`, `owner_org`, `limit`, `cursor`; read `response.next_cursor`). `definitions.versions_page()` and `definitions.fork_from()` (copy a shipped or forkable definition; `POST .../definitions/{name}/fork`). `definitions.canonical` has `list`, `get`, `versions`, `save`, `validate`, `validate_triggers`, `set_layout`, `share`, `delete` and `fork` on the canonical paths. The older `definitions.list()`, `get()` and the rest still call the older paths.
+- New run methods: `runs.fork_preview()` (free; which steps a fork reuses) and `runs.fork()` (`force_rerun`, `review`, `plan_digest`), `runs.delete()`, `runs.findings()`, `runs.find_task()` (the run and step of a task), `runs.get_share()` and `runs.set_share()`. `runs.list()` takes `terminal`.
+- `idempotency_key` on `runs.fork()`, `runs.retry()` and `schedules.create()`, and on `activations.create()` (`runs.start()` has it already). A repeat returns the first result; `response.idempotent_replayed` is `True`.
+- Monitor triggers: `workflows.activations` is new, by id (`/v1/workflows/activations/{id}`): `list`, `create`, `get`, `update`, `delete`, `on`, `off`, `pause`, `resume`, `diff`, `events`, `test` and `preview_triggers`. `pause()` and `resume()` are new with this release; the status `paused` means that you paused it. `test()` starts a real, paid run, so it needs `confirm=True`. `update()` clears the daily cap with `daily_cap=None`. `WorkflowDefinition` has an optional `triggers` field. New types: `WorkflowTriggerBlock`, `WorkflowActivation`, `WorkflowActivationEvent`, `WorkflowActivationStatus`, `WorkflowActivationEventStatus`.
+- `WorkflowApiResponse` has `id`, `next_cursor`, `retry_after` (seconds; every 429, a run that is not over, a run delete that goes on), `etag`, `idempotent_replayed` and `not_modified`. `runs.get()` takes `if_none_match` (a 304 gives `not_modified=True` and `data=None`). `runs.wait()` polls with the ETag and waits out a `Retry-After` that is longer than `interval`.
+- New types: `WorkflowForkPlan`, `WorkflowForkReview`, `WorkflowRunShare`, `WorkflowTaskLocation`.
+- Schedules, loops and the pdf output (also in this release): `runs.approve_checkpoint()` takes `items` for per-item review of a for-each step: `{"approve_all": True}` or `{"decisions": [...]}`. New types `WorkflowInputDef` and `WorkflowListItem` (the `list` input type), `WorkflowPreviousRun` (`previous_run` on a research step), `WorkflowLoop`, `WorkflowLoopUntil`, `WorkflowLoopCarry`, `WorkflowRunLoopView` and `WorkflowStepLoopMark`. `deepresearch.list()` takes `exclude_workflow_tasks` (a newer server).
+- New `workflows.schedules`: `create`, `list`, `get`, `update`, `delete`, `pause`, `resume`, `run_now` and `preview`. A schedule runs a saved workflow version with fixed inputs on a cadence (a fixed form or cron) in a time zone. `schedules.create()` and `update()` take `webhook_url`; each run that the schedule starts sends its webhooks to that URL, signed with the secret of the schedule (`data["webhook_secret"]` is shown once). New types `WorkflowSchedule`, `WorkflowScheduleStatus`, `WorkflowMissedPolicy`, `WorkflowRunTrigger` and `WorkflowRunWebhookPayload`.
+- Loops: `carry[step]["previous"]` is one ref or a list of 1 to 3 refs (`<step>.output_data`, `<step>.report` or `<verify step>.findings`). A `pdf` output step (`program: "agent"`) lays out the bound reports as a PDF.
+- The new definition, run, schedule and trigger routes are not on production until the API release is announced.
+
 ## 2.15.1
 
 - Monitors work with every API key, including budget-capped keys. A monitor's charges count against the spend cap of the key that created it, so a capped key is the recommended way to bound what a monitor can spend.

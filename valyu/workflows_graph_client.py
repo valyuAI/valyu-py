@@ -5,10 +5,17 @@ A definition is data: typed inputs, optional modules and a graph of steps
 (research, verify, output, qa_gate, checkpoint, publish). Save it, then run it.
 
     client.workflows.definitions   save / validate / list / get / versions /
-                                   fork / share / delete / programs
+                                   fork / share / delete / programs, and list_page /
+                                   versions_page / fork_from and `.canonical` (the same
+                                   routes on /definitions..., with paging)
     client.workflows.runs          estimate / start / get / wait / list / cancel / retry /
+                                   fork_preview / fork / delete / findings / find_task /
+                                   get_share / set_share /
                                    step_data / step_report / step_items /
                                    get_checkpoint / approve_checkpoint / download_output
+    client.workflows.schedules     create / list / get / update / delete / pause / resume /
+                                   run_now / preview
+    client.workflows.activations   see valyu/workflows_activations_client.py
     client.workflows.sign_upload   sign a large file upload for a file input
 
 Every method returns a `WorkflowApiResponse` (never raises for an API error).
@@ -37,11 +44,42 @@ def _drop_none(d: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in d.items() if v is not None}
 
 
+def _idem(key: Optional[str]) -> Optional[Dict[str, str]]:
+    """The `Idempotency-Key` header, or None. A key is 8 to 128 characters."""
+    return {"Idempotency-Key": key} if key else None
+
+
 def _segment(value: str) -> str:
     """Refuse a path part that would change the route."""
     if not isinstance(value, str) or not value or "/" in value or "?" in value or "#" in value:
         raise ValueError(f"invalid path segment: {value!r}")
     return value
+
+
+def _header(headers: Dict[str, Any], name: str) -> Optional[str]:
+    """Read a response header without regard to case."""
+    for key, value in headers.items():
+        if isinstance(key, str) and key.lower() == name and value is not None:
+            return str(value)
+    return None
+
+
+def _header_fields(headers: Dict[str, Any]) -> Dict[str, Any]:
+    """`retry_after`, `etag` and `idempotent_replayed` of a response, when it has them."""
+    out: Dict[str, Any] = {}
+    retry_after = _header(headers, "retry-after")
+    if retry_after is not None:
+        try:
+            out["retry_after"] = max(0.0, float(retry_after))
+        except ValueError:
+            pass  # an HTTP date: not read
+    etag = _header(headers, "etag")
+    if etag is not None:
+        out["etag"] = etag
+    replayed = _header(headers, "idempotent-replayed")
+    if replayed is not None:
+        out["idempotent_replayed"] = replayed.strip().lower() == "true"
+    return out
 
 
 _MAX_ISSUES_IN_MESSAGE = 10
@@ -122,6 +160,7 @@ class _GraphBase:
             except Exception:
                 data = {}
             hdrs = dict(getattr(response, "headers", {}) or {})
+            extra = _header_fields(hdrs)
             if not response.ok:
                 body = data if isinstance(data, dict) else {}
                 return WorkflowApiResponse(
@@ -132,12 +171,14 @@ class _GraphBase:
                     fields=body.get("fields") if isinstance(body.get("fields"), list) else None,
                     details=body.get("details") if isinstance(body.get("details"), dict) else None,
                     headers=hdrs,
+                    **extra,
                 )
             return WorkflowApiResponse(
                 success=True,
                 status_code=response.status_code,
-                data=data if isinstance(data, dict) else {"value": data},
+                data=(data if isinstance(data, dict) else {"value": data}) if response.status_code != 304 else None,
                 headers=hdrs,
+                **extra,
             )
         except Exception as e:  # network error, bad path part
             return WorkflowApiResponse(success=False, error=str(e))
@@ -259,6 +300,182 @@ class WorkflowDefinitionsClient(_GraphBase):
         """List the programs an output step can use."""
         return self._call("GET", "/programs")
 
+    @property
+    def canonical(self) -> "WorkflowDefinitionsCanonicalClient":
+        """The same routes on their canonical paths, `/v1/workflows/definitions...`."""
+        return WorkflowDefinitionsCanonicalClient(self._parent)
+
+    def list_page(
+        self,
+        q: Optional[str] = None,
+        scope: Optional[str] = None,
+        owner_org: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List definitions on `GET /v1/workflows/definitions`, a page at a time. Read
+        `data["definitions"]` and follow `data["next_cursor"]` (`response.next_cursor`).
+        `limit` is 1 to 100 (default 25). Unlike `list()`, filters apply before the page is cut."""
+        return self.canonical.list(q=q, scope=scope, owner_org=owner_org, limit=limit, cursor=cursor)
+
+    def versions_page(
+        self,
+        name: str,
+        owner_org: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List the versions of one name on `GET /v1/workflows/definitions/{name}/versions`, a page
+        at a time (`data["versions"]`, `data["next_cursor"]`). With no `limit`, every version."""
+        return self.canonical.versions(name, owner_org=owner_org, limit=limit, cursor=cursor)
+
+    def fork_from(
+        self,
+        name: str,
+        owner_org: Optional[str] = None,
+        version: Optional[int] = None,
+        new_name: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Copy a shipped or forkable shared definition into your organisation, on
+        `POST /v1/workflows/definitions/{name}/fork`. `name` is the source, `owner_org` its owner
+        (default "valyu"). `fork()` does the same on the older route."""
+        return self.canonical.fork(name, owner_org=owner_org, version=version, new_name=new_name)
+
+
+class WorkflowDefinitionsCanonicalClient(_GraphBase):
+    """The definitions routes on their canonical paths, `/v1/workflows/definitions...`.
+
+    Reach it as `client.workflows.definitions.canonical`. Lists answer
+    `{ definitions: [...], next_cursor }` (or `versions`), and a page is cut for you: pass
+    `limit` (1 to 100) and follow `next_cursor` with `cursor`. Every row has `id`.
+    The older `definitions.list()`, `get()` and the rest keep calling the old paths.
+    """
+
+    def _named(self, name: str, tail: str = "") -> str:
+        return f"/definitions/{_segment(name)}{tail}"
+
+    def _by_name(
+        self,
+        method: str,
+        name: str,
+        tail: str = "",
+        *,
+        json: Optional[Dict[str, Any]] = None,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> WorkflowApiResponse:
+        try:
+            path = self._named(name, tail)
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call(method, path, json=json, params=params)
+
+    def list(
+        self,
+        q: Optional[str] = None,
+        scope: Optional[str] = None,
+        owner_org: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List the definitions you can use: yours, the shipped ones and the ones that other
+        organisations share with you. `data["definitions"]` is the page; `data["next_cursor"]`
+        (also `response.next_cursor`) is None on the last page.
+
+        Args:
+            q: Match on name and description.
+            scope: "all" (the default), "org" (yours) or "valyu" (shipped).
+            owner_org: An organisation id or slug, or "valyu".
+            limit: 1 to 100 (default 25).
+            cursor: The `next_cursor` of the page before.
+        """
+        return self._call(
+            "GET", "/definitions",
+            params={"q": q, "scope": scope, "owner_org": owner_org, "limit": limit, "cursor": cursor},
+        )
+
+    def get(
+        self, name: str, version: Optional[int] = None, owner_org: Optional[str] = None
+    ) -> WorkflowApiResponse:
+        """Read a definition (`id`, `name`, `version`, `owner_org`, `digest`, `definition`, `layout`).
+        `owner_org` reads one that another organisation shares, or "valyu" a shipped one."""
+        return self._by_name("GET", name, params={"version": version, "owner_org": owner_org})
+
+    def versions(
+        self,
+        name: str,
+        owner_org: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List the versions of one name, oldest first (`data["versions"]`, `data["next_cursor"]`).
+        With no `limit`, every version comes back."""
+        return self._by_name(
+            "GET", name, "/versions", params={"owner_org": owner_org, "limit": limit, "cursor": cursor}
+        )
+
+    def save(
+        self,
+        definition: Union[WorkflowDefinition, Dict[str, Any]],
+        base_version: Optional[int] = None,
+        layout: Optional[Dict[str, Dict[str, float]]] = None,
+    ) -> WorkflowApiResponse:
+        """Save the next version of a definition (the server sets `version`). The answer has
+        `id`, `name`, `version`, `digest`, `owner_org` and `warnings`. `base_version` makes a lost
+        race a 409 `workflow_definition.version_conflict`."""
+        return self._call(
+            "POST", "/definitions",
+            json=_drop_none({"definition": definition, "base_version": base_version, "layout": layout}),
+        )
+
+    def validate(self, definition: Union[WorkflowDefinition, Dict[str, Any]]) -> WorkflowApiResponse:
+        """Compile a definition. Stores nothing. A bad definition is `success=True` with
+        `data["ok"] == False` and `data["errors"]`."""
+        return self._call("POST", "/definitions/validate", json={"definition": definition})
+
+    def validate_triggers(
+        self,
+        definition: Optional[Union[WorkflowDefinition, Dict[str, Any]]] = None,
+        name: Optional[str] = None,
+        version: Optional[int] = None,
+    ) -> WorkflowApiResponse:
+        """Free preview of the monitor triggers of a definition. Give a `definition`, or the
+        `name` (and `version`) of a saved one. Creates nothing."""
+        return self._call(
+            "POST", "/definitions/validate/triggers",
+            json=_drop_none({"definition": definition, "name": name, "version": version}),
+        )
+
+    def set_layout(
+        self, name: str, layout: Dict[str, Dict[str, float]], version: Optional[int] = None
+    ) -> WorkflowApiResponse:
+        """Change the editor positions of steps (`{step id: {x, y}}`) without a new version."""
+        return self._by_name("PUT", name, "/layout", json=_drop_none({"layout": layout, "version": version}))
+
+    def share(self, name: str, orgs: List[str], forkable: Optional[bool] = None) -> WorkflowApiResponse:
+        """Replace the list of organisations that can see and run a name. An empty list stops
+        sharing. `forkable=True` also lets them copy it. The answer has `shared_with` and `forkable`."""
+        return self._by_name("PUT", name, "/sharing", json=_drop_none({"orgs": orgs, "forkable": forkable}))
+
+    def delete(self, name: str, owner_org: Optional[str] = None) -> WorkflowApiResponse:
+        """Delete (soft) one of your own names: every version is hidden and the sharing stops.
+        Past runs keep their own copy."""
+        return self._by_name("DELETE", name, params={"owner_org": owner_org})
+
+    def fork(
+        self,
+        name: str,
+        owner_org: Optional[str] = None,
+        version: Optional[int] = None,
+        new_name: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Copy a shipped definition, or one that another organisation shares as forkable, into
+        your organisation (201, version 1). `name` is the source. `owner_org` defaults to "valyu",
+        `version` to the newest, `new_name` to the source name (a shipped name gets `-copy`)."""
+        return self._by_name(
+            "POST", name, "/fork",
+            json=_drop_none({"owner_org": owner_org, "version": version, "new_name": new_name}),
+        )
+
 
 class WorkflowRunsClient(_GraphBase):
     """Start and manage runs of graph workflows."""
@@ -342,14 +559,21 @@ class WorkflowRunsClient(_GraphBase):
                 workflow, inputs, version, owner_org, modules, tier, name,
                 allow_publish, allow_ultrasearch, mcp_credentials, webhook_url,
             ),
-            headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
+            headers=_idem(idempotency_key),
         )
 
-    def get(self, run_id: str) -> WorkflowApiResponse:
+    def get(self, run_id: str, if_none_match: Optional[str] = None) -> WorkflowApiResponse:
         """Read a run. `data["status"]` is queued, running, awaiting_input, completed,
         failed or cancelled. `data["pending_checkpoints"]` lists each checkpoint that
-        waits for you. `data["cost"]` gives USD and credits. `data["trigger"]` says what started the run (`WorkflowRunTrigger`). `data["previous_run_id"]` is the run that a `previous_run` binding read, when the definition uses one. A completed run also has `outputs`."""
-        return self._with("GET", run_id, "")
+        waits for you. `data["cost"]` gives USD and credits. `data["trigger"]` says what started the run (`WorkflowRunTrigger`). `data["previous_run_id"]` is the run that a `previous_run` binding read, when the definition uses one. A completed run also has `outputs`.
+
+        To poll cheaply, pass the `etag` of the last read as `if_none_match`. When nothing changed,
+        the answer is a 304: `success` is True, `not_modified` is True and `data` is None.
+        While a run is not over, `retry_after` (seconds) says how long to wait before the next read."""
+        return self._with(
+            "GET", run_id, "",
+            headers={"If-None-Match": if_none_match} if if_none_match else None,
+        )
 
     def wait(
         self,
@@ -363,18 +587,28 @@ class WorkflowRunsClient(_GraphBase):
         Stops when the status is completed, failed or cancelled, or awaiting_input
         (when `stop_at_checkpoint` is true), or when a call fails. After `timeout`
         seconds it returns the last response: read `data["status"]`.
+
+        Each poll sends `If-None-Match` with the last `etag`, so an unchanged run costs a 304.
+        A `Retry-After` from the API that is longer than `interval` is waited out.
         """
         deadline = time.monotonic() + timeout
+        last: Optional[WorkflowApiResponse] = None
         while True:
-            response = self.get(run_id)
-            if not response.success:
+            response = self.get(run_id, if_none_match=last.etag if last is not None else None)
+            if response.not_modified and last is not None:
+                response = last  # nothing changed: keep the last full read
+            elif not response.success:
                 return response
+            else:
+                last = response
             status = (response.data or {}).get("status")
             if status in _RUN_ENDED or (stop_at_checkpoint and status == "awaiting_input"):
                 return response
-            if time.monotonic() + interval > deadline:
+            # The API says how long to wait (`Retry-After`); never poll faster than `interval`.
+            pause = max(interval, response.retry_after or 0.0)
+            if time.monotonic() + pause > deadline:
                 return response
-            time.sleep(interval)
+            time.sleep(pause)
 
     def list(
         self,
@@ -383,11 +617,17 @@ class WorkflowRunsClient(_GraphBase):
         q: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        terminal: Optional[bool] = None,
     ) -> WorkflowApiResponse:
-        """List your runs (`limit` 1 to 100; follow `next_cursor`)."""
+        """List your runs, newest first (`limit` 1 to 100; follow `next_cursor`). `status` is one
+        status or a comma list. `terminal=True` keeps only runs that are over. With a filter,
+        `limit` counts the runs that match."""
         return self._call(
             "GET", "/runs",
-            params={"status": status, "workflow": workflow, "q": q, "limit": limit, "cursor": cursor},
+            params={
+                "status": status, "workflow": workflow, "q": q, "limit": limit, "cursor": cursor,
+                "terminal": "true" if terminal else None,
+            },
         )
 
     def cancel(self, run_id: str) -> WorkflowApiResponse:
@@ -399,10 +639,16 @@ class WorkflowRunsClient(_GraphBase):
         run_id: str,
         steps: Optional[List[str]] = None,
         items: Optional[Dict[str, List[str]]] = None,
+        idempotency_key: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """Retry failed steps, or failed items of for-each steps (`items`: step id to item keys).
-        This reserves spend."""
-        return self._with("POST", run_id, "/retry", json=_drop_none({"steps": steps, "items": items}))
+        This reserves spend. With `idempotency_key` (8 to 128 characters), a repeat call with the
+        same key and request starts nothing and returns the run as it is (200,
+        `response.idempotent_replayed` is True)."""
+        return self._with(
+            "POST", run_id, "/retry", json=_drop_none({"steps": steps, "items": items}),
+            headers=_idem(idempotency_key),
+        )
 
     def step_data(self, run_id: str, step: str, item: Optional[str] = None) -> WorkflowApiResponse:
         """Read the data object of a done step (or of one item with `item`)."""
@@ -461,6 +707,123 @@ class WorkflowRunsClient(_GraphBase):
             ),
         )
 
+    def delete(self, run_id: str) -> WorkflowApiResponse:
+        """Delete a finished run (completed, failed or cancelled). A 202 means the clean-up goes
+        on: call again after `retry_after` seconds. A run that is still live is refused
+        (`workflow_run.live`), and so is one that a fork holds (`task.held_by_fork`)."""
+        return self._with("DELETE", run_id, "")
+
+    def findings(self, run_id: str, step: str) -> WorkflowApiResponse:
+        """Read what a verify step did: the report versions, the corrections and the open questions."""
+        return self._with("GET", run_id, "/steps/{}/findings", seg=step)
+
+    def find_task(self, task_id: str) -> WorkflowApiResponse:
+        """Find the run and step of a task that a run made. `data` has `task_id`, `run_id`,
+        `step_id`, `item`, `version` and `report_url`. It points at a run, so it has no `id`."""
+        try:
+            path = f"/tasks/{_segment(task_id)}"
+        except ValueError as e:
+            return WorkflowApiResponse(success=False, error=str(e))
+        return self._call("GET", path)
+
+    def get_share(self, run_id: str) -> WorkflowApiResponse:
+        """Read the public link of a run: `public`, `token`, `url`, `shared_at`."""
+        return self._with("GET", run_id, "/share")
+
+    def set_share(self, run_id: str, public: bool) -> WorkflowApiResponse:
+        """Turn the public read-only link of a run on or off. The answer is the same as `get_share()`."""
+        return self._with("PUT", run_id, "/share", json={"public": public})
+
+    def fork_preview(
+        self,
+        run_id: str,
+        workflow: Optional[str] = None,
+        inputs: Optional[Dict[str, Any]] = None,
+        version: Optional[int] = None,
+        owner_org: Optional[str] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+        force_rerun: Optional[List[str]] = None,
+        review: Optional[str] = None,
+        plan_digest: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Show which steps a fork of run `run_id` would reuse and which it would run again.
+        Creates nothing and reserves no spend. `data` has `from_run`, `target`, `changed_inputs`,
+        `plan_digest`, `create_available`, `create_blocked`, `counts`, `steps`, `removed` and
+        `consents_needed`. Pass `plan_digest` to `fork()` to start exactly this plan.
+
+        Args:
+            run_id: The finished run to reuse steps of.
+            workflow: The definition to run (default: the one of the source run).
+            inputs: New inputs. A step whose inputs changed runs again.
+            force_rerun: Step ids to run again even when they could be reused.
+            review: "reuse" or "ask".
+            plan_digest: The `plan_digest` of an earlier preview (the call fails if the plan changed).
+        """
+        return self._with(
+            "POST", run_id, "/fork-preview",
+            json=self._fork_body(
+                workflow, inputs, version, owner_org, modules, None, allow_publish, allow_ultrasearch,
+                None, None, force_rerun, review, plan_digest,
+            ),
+        )
+
+    def fork(
+        self,
+        run_id: str,
+        workflow: Optional[str] = None,
+        inputs: Optional[Dict[str, Any]] = None,
+        version: Optional[int] = None,
+        owner_org: Optional[str] = None,
+        modules: Optional[Dict[str, bool]] = None,
+        name: Optional[str] = None,
+        allow_publish: Optional[bool] = None,
+        allow_ultrasearch: Optional[bool] = None,
+        mcp_credentials: Optional[Dict[str, Dict[str, Any]]] = None,
+        webhook_url: Optional[str] = None,
+        force_rerun: Optional[List[str]] = None,
+        review: Optional[str] = None,
+        plan_digest: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """Start a new run that reuses the finished steps of run `run_id` and runs the others.
+        The arguments are those of `start()` plus `force_rerun`, `review` and `plan_digest`
+        (see `fork_preview()`). This reserves spend for the steps that run again only. The answer
+        has `id`, `run_id`, `forked_from` and `fork`. With `idempotency_key` (8 to 128 characters),
+        a repeat call starts nothing and returns the same run (`idempotent_replayed` is True)."""
+        return self._with(
+            "POST", run_id, "/fork",
+            json=self._fork_body(
+                workflow, inputs, version, owner_org, modules, name, allow_publish, allow_ultrasearch,
+                mcp_credentials, webhook_url, force_rerun, review, plan_digest,
+            ),
+            headers=_idem(idempotency_key),
+        )
+
+    @staticmethod
+    def _fork_body(
+        workflow, inputs, version, owner_org, modules, name, allow_publish, allow_ultrasearch,
+        mcp_credentials, webhook_url, force_rerun, review, plan_digest,
+    ) -> Dict[str, Any]:
+        return _drop_none(
+            {
+                "workflow": workflow,
+                "version": version,
+                "owner_org": owner_org,
+                "inputs": inputs,
+                "modules": modules,
+                "name": name,
+                "allow_publish": allow_publish,
+                "allow_ultrasearch": allow_ultrasearch,
+                "mcp_credentials": mcp_credentials,
+                "webhook_url": webhook_url,
+                "force_rerun": force_rerun,
+                "review": review,
+                "plan_digest": plan_digest,
+            }
+        )
+
     def download_output(self, run_id: str, step: str) -> WorkflowFileResponse:
         """Download the file an output step built."""
         try:
@@ -501,13 +864,14 @@ class WorkflowRunsClient(_GraphBase):
         seg: Optional[str] = None,
         json: Optional[Dict[str, Any]] = None,
         params: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
     ) -> WorkflowApiResponse:
         try:
             tail = tail.replace("{}", _segment(seg)) if seg is not None else tail
             path = f"/runs/{_segment(run_id)}{tail}"
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
-        return self._call(method, path, json=json, params=params)
+        return self._call(method, path, json=json, params=params, headers=headers)
 
 
 _UNSET: Any = object()
@@ -572,6 +936,7 @@ class WorkflowSchedulesClient(_GraphBase):
         missed_policy: Optional[str] = None,
         enabled: Optional[bool] = None,
         webhook_url: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """Create a schedule. `trigger` is `{"kind": "schedule", "cadence": {"every": "day",
         "at": "09:00"}, "timezone": "Europe/London"}` (a cadence can also be
@@ -581,7 +946,9 @@ class WorkflowSchedulesClient(_GraphBase):
         `webhook_url` (HTTPS, at most 2000 characters) sends the run webhooks of each run that the schedule
         starts; the answer has `data["webhook_secret"]` once.
         An error uses the codes `workflow_schedule.invalid` (see `fields`),
-        `workflow_schedule.monitor_conflict` and `workflow_schedule.limit_reached`."""
+        `workflow_schedule.monitor_conflict` and `workflow_schedule.limit_reached`.
+        With `idempotency_key` (8 to 128 characters), a repeat call with the same request returns
+        the same schedule (200, `idempotent_replayed` is True) and makes no second one."""
         body = _drop_none(
             {
                 "workflow": workflow,
@@ -595,7 +962,7 @@ class WorkflowSchedulesClient(_GraphBase):
                 **self._options(modules, run_name, allow_publish, allow_ultrasearch, missed_policy),
             }
         )
-        return self._call("POST", "/schedules", json=body)
+        return self._call("POST", "/schedules", json=body, headers=_idem(idempotency_key))
 
     def list(
         self,
@@ -676,7 +1043,7 @@ class WorkflowSchedulesClient(_GraphBase):
         try:
             return self._call(
                 "POST", self._path(schedule_id, "/run-now"),
-                headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
+                headers=_idem(idempotency_key),
             )
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))

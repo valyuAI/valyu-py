@@ -92,6 +92,10 @@ from .types.workflows import (
     WorkflowActivationEvent,
     WorkflowActivationStatus,
     WorkflowActivationEventStatus,
+    WorkflowForkReview,
+    WorkflowForkPlan,
+    WorkflowRunShare,
+    WorkflowTaskLocation,
 )
 from .types.monitor import (
     MonitorSource,
@@ -225,6 +229,10 @@ __all__ = [
     "WorkflowActivationEvent",
     "WorkflowActivationStatus",
     "WorkflowActivationEventStatus",
+    "WorkflowForkReview",
+    "WorkflowForkPlan",
+    "WorkflowRunShare",
+    "WorkflowTaskLocation",
     "Valyu",
     "AsyncValyu",
     "OpenAIProvider",

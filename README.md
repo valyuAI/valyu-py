@@ -389,13 +389,49 @@ definition["triggers"] = {
     "new_paper": {"kind": "monitor", "query": "in vivo CRISPR base editing delivery", "sources": ["arxiv", "pubmed"]}
 }
 wf.definitions.save(definition)
-wf.activations.preview_triggers(name="company-brief")                 # free
-wf.activations.create("company-brief", daily_cap=20, run_name="Paper {title} {date}")  # on
-wf.activations.test("company-brief", sample={"company": "Acme"}, confirm=True)  # one real, paid run
-wf.activations.events("company-brief", status="started")             # matches of the last 14 days
-wf.activations.update("company-brief", daily_cap=None)               # clear the cap
-wf.activations.off("company-brief")                                  # also: on, diff, get, list, delete
+wf.activations.preview_triggers(name="company-brief")                    # free
+act = wf.activations.create("company-brief", daily_cap=20, run_name="Paper {title} {date}")  # on
+act_id = act.id                                                          # "wfa_..."; every later call takes the id
+wf.activations.test(act_id, sample={"company": "Acme"}, confirm=True)    # one real, paid run
+wf.activations.events(act_id, status="started")                          # matches of the last 14 days
+wf.activations.update(act_id, daily_cap=None)                            # clear the cap
+wf.activations.pause(act_id)                                             # you pause it; resume() or on() starts it again
+wf.activations.resume(act_id)
+wf.activations.off(act_id)                                               # also: on, diff, get, delete
+wf.activations.list(workflow="company-brief")                            # follow .next_cursor
 ```
+
+#### Pages, fork, delete and safe retries
+
+A list answers `{<list_key>: [...], "next_cursor": ...}`. `next_cursor` is `None` on the last page; read it as `response.next_cursor` and pass it back as `cursor`. Every object has an `id` (`response.id`). `limit` is 1 to 100 (default 25).
+
+```python
+page = wf.definitions.list_page(q="brief", limit=25)     # GET /v1/workflows/definitions
+while True:
+    for d in page.data["definitions"]:
+        print(d["id"], d["name"], d["version"])
+    if not page.next_cursor:
+        break
+    page = wf.definitions.list_page(q="brief", limit=25, cursor=page.next_cursor)
+
+wf.definitions.fork_from("company-brief", owner_org="valyu", new_name="my-brief")   # copy a shipped definition
+wf.definitions.versions_page("my-brief", limit=10)
+wf.definitions.canonical.get("my-brief")     # every definitions call on its canonical path
+
+# Fork a finished run: reuse its finished steps and run the others again.
+plan = wf.runs.fork_preview(run_id, inputs={"company": "Beta"}, force_rerun=["R1"])   # free; nothing starts
+print(plan.data["counts"], plan.data["create_available"])
+fork = wf.runs.fork(run_id, inputs={"company": "Beta"}, plan_digest=plan.data["plan_digest"],
+                    idempotency_key="fork-beta-1")        # reserves spend for the steps that run again
+
+wf.runs.findings(run_id, "V1")                # what a verify step found
+wf.runs.find_task(task_id)                    # the run and step that made a task
+wf.runs.delete(run_id)                        # a finished run; a 202 says call again after .retry_after seconds
+```
+
+Idempotency: `runs.start()`, `runs.fork()`, `runs.retry()`, `schedules.create()` and `activations.create()` take `idempotency_key` (8 to 128 characters). A repeat call with the same key and request starts nothing and returns the first result; `response.idempotent_replayed` is `True`. The same key with a different request fails with `idempotency.key_reused`.
+
+Headers: `response.retry_after` (seconds) is set on every 429, on a run read while the run is not over and on a run delete that goes on. `runs.get(run_id, if_none_match=response.etag)` answers 304 (`response.not_modified`, `data` is `None`) when the run has not changed. `runs.wait()` does this for you and waits out a longer `Retry-After`.
 
 #### Task templates (deprecated)
 

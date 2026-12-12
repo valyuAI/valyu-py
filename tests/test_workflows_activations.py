@@ -9,16 +9,16 @@ from unittest.mock import MagicMock
 import valyu
 from valyu.workflows_client import WorkflowsClient
 
-BASE = "https://api.example.com/v1/workflows"
+BASE = "https://api.example.com/v1/workflows/activations"
 
 
-def _client(ok=True, status=200, body=None):
+def _client(ok=True, status=200, body=None, headers=None):
     session = MagicMock()
     response = MagicMock()
     response.ok = ok
     response.status_code = status
     response.json.return_value = body if body is not None else {"id": "wfa_1"}
-    response.headers = {}
+    response.headers = headers or {}
     session.request.return_value = response
     parent = MagicMock()
     parent.base_url = "https://api.example.com/v1"
@@ -33,79 +33,87 @@ def _last(session):
 
 
 class ActivationsTests(unittest.TestCase):
-    def test_create_sends_only_the_fields_that_are_set(self):
+    def test_create_sends_the_workflow_in_the_body_and_only_the_fields_that_are_set(self):
         c, s = _client(status=201)
         r = c.activations.create("paper-watch", version=3, daily_cap=20, run_name="Paper {title} {date}")
         m, url, kw = _last(s)
-        self.assertEqual((m, url), ("POST", f"{BASE}/paper-watch/activation"))
-        self.assertEqual(kw["json"], {"version": 3, "daily_cap": 20, "run_name": "Paper {title} {date}"})
+        self.assertEqual((m, url), ("POST", BASE))
+        self.assertEqual(
+            kw["json"],
+            {"workflow": "paper-watch", "version": 3, "daily_cap": 20, "run_name": "Paper {title} {date}"},
+        )
+        self.assertIsNone(kw["headers"])
         self.assertTrue(r.success)
         self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.id, "wfa_1")
 
-    def test_create_can_save_off(self):
+    def test_create_can_save_off_and_takes_owner_org(self):
         c, s = _client()
-        c.activations.create("paper-watch", enabled=False)
-        self.assertEqual(_last(s)[2]["json"], {"enabled": False})
+        c.activations.create("paper-watch", enabled=False, owner_org="acme")
+        self.assertEqual(_last(s)[2]["json"], {"workflow": "paper-watch", "enabled": False, "owner_org": "acme"})
 
-    def test_get_delete_on_off(self):
+    def test_create_idempotency_key_and_replay_header(self):
+        c, s = _client(status=200, headers={"Idempotent-Replayed": "true"})
+        r = c.activations.create("paper-watch", idempotency_key="key-12345678")
+        self.assertEqual(_last(s)[2]["headers"], {"Idempotency-Key": "key-12345678"})
+        self.assertTrue(r.idempotent_replayed)
+
+    def test_calls_by_id_use_the_activations_paths(self):
         c, s = _client()
-        c.activations.get("paper-watch")
-        self.assertEqual(_last(s)[:2], ("GET", f"{BASE}/paper-watch/activation"))
-        c.activations.on("paper-watch")
-        self.assertEqual(_last(s)[:2], ("POST", f"{BASE}/paper-watch/activation/on"))
-        c.activations.off("paper-watch")
-        self.assertEqual(_last(s)[:2], ("POST", f"{BASE}/paper-watch/activation/off"))
-        c.activations.delete("paper-watch")
-        self.assertEqual(_last(s)[:2], ("DELETE", f"{BASE}/paper-watch/activation"))
+        c.activations.get("wfa_1")
+        self.assertEqual(_last(s)[:2], ("GET", f"{BASE}/wfa_1"))
+        for name, tail in (("on", "/on"), ("off", "/off"), ("pause", "/pause"), ("resume", "/resume")):
+            getattr(c.activations, name)("wfa_1")
+            self.assertEqual(_last(s)[:2], ("POST", f"{BASE}/wfa_1{tail}"))
+        c.activations.delete("wfa_1")
+        self.assertEqual(_last(s)[:2], ("DELETE", f"{BASE}/wfa_1"))
 
     def test_update_clears_the_cap_with_none_and_leaves_unset_fields_out(self):
         c, s = _client()
-        c.activations.update("paper-watch", daily_cap=None)
+        c.activations.update("wfa_1", daily_cap=None)
         m, url, kw = _last(s)
-        self.assertEqual((m, url), ("PATCH", f"{BASE}/paper-watch/activation"))
+        self.assertEqual((m, url), ("PATCH", f"{BASE}/wfa_1"))
         self.assertEqual(kw["json"], {"daily_cap": None})
-        c.activations.update("paper-watch", version=4, webhook_url=None)
+        c.activations.update("wfa_1", version=4, webhook_url=None)
         self.assertEqual(_last(s)[2]["json"], {"version": 4, "webhook_url": None})
-        c.activations.update("paper-watch", daily_cap=5)
+        c.activations.update("wfa_1", daily_cap=5)
         self.assertEqual(_last(s)[2]["json"], {"daily_cap": 5})
 
     def test_diff_events_and_list_params(self):
         c, s = _client()
-        c.activations.diff("paper-watch", 4)
+        c.activations.diff("wfa_1", 4)
         m, url, kw = _last(s)
-        self.assertEqual(url, f"{BASE}/paper-watch/activation/diff")
+        self.assertEqual(url, f"{BASE}/wfa_1/diff")
         self.assertEqual(kw["params"], {"version": 4})
-        c.activations.events("paper-watch", status="capped", limit=10)
+        c.activations.events("wfa_1", status="capped", limit=10, cursor="c1")
         m, url, kw = _last(s)
-        self.assertEqual(url, f"{BASE}/paper-watch/activation/events")
-        self.assertEqual(kw["params"], {"status": "capped", "limit": 10})
-        c.activations.list(limit=5, cursor="abc")
+        self.assertEqual(url, f"{BASE}/wfa_1/events")
+        self.assertEqual(kw["params"], {"status": "capped", "limit": 10, "cursor": "c1"})
+        c.activations.list(workflow="paper-watch", status="paused", limit=5, cursor="abc")
         m, url, kw = _last(s)
-        self.assertEqual((m, url), ("GET", f"{BASE}/activations"))
-        self.assertEqual(kw["params"], {"limit": 5, "cursor": "abc"})
+        self.assertEqual((m, url), ("GET", BASE))
+        self.assertEqual(kw["params"], {"workflow": "paper-watch", "status": "paused", "limit": 5, "cursor": "abc"})
 
-    def test_owner_org_goes_in_the_query(self):
-        c, s = _client()
-        c.activations.get("paper-watch", owner_org="acme")
-        self.assertEqual(_last(s)[2]["params"], {"owner_org": "acme"})
+    def test_list_exposes_next_cursor(self):
+        c, s = _client(body={"activations": [], "next_cursor": "n1", "monitors_used": 1, "monitors_limit": 5})
+        self.assertEqual(c.activations.list().next_cursor, "n1")
+        c, s = _client(body={"activations": [], "next_cursor": None})
+        self.assertIsNone(c.activations.list().next_cursor)
 
     def test_test_run_needs_confirm_keyword_and_sends_it(self):
-        c, s = _client(status=202, body={"run_id": "wfr_1"})
+        c, s = _client(body={"run_id": "wfr_1"})
         with self.assertRaises(TypeError):
-            c.activations.test("paper-watch", {"company": "Acme"})  # type: ignore[call-arg]
-        c.activations.test(
-            "paper-watch", {"company": "Acme"}, confirm=True, block="new_paper", idempotency_key="test-key-1"
-        )
+            c.activations.test("wfa_1", {"company": "Acme"})  # type: ignore[call-arg]
+        c.activations.test("wfa_1", {"company": "Acme"}, confirm=True)
         m, url, kw = _last(s)
-        self.assertEqual((m, url), ("POST", f"{BASE}/paper-watch/activation/test"))
-        self.assertEqual(kw["json"], {"sample": {"company": "Acme"}, "confirm": True, "block": "new_paper"})
-        self.assertEqual(kw["headers"], {"Idempotency-Key": "test-key-1"})
+        self.assertEqual((m, url), ("POST", f"{BASE}/wfa_1/test"))
+        self.assertEqual(kw["json"], {"sample": {"company": "Acme"}, "confirm": True})
 
-    def test_preview_triggers(self):
+    def test_preview_triggers_uses_the_definitions_path(self):
         c, s = _client(body={"ok": True})
         c.activations.preview_triggers(name="paper-watch", version=2)
         m, url, kw = _last(s)
-        self.assertEqual((m, url), ("POST", f"{BASE}/validate/triggers"))
+        self.assertEqual((m, url), ("POST", "https://api.example.com/v1/workflows/definitions/validate/triggers"))
         self.assertEqual(kw["json"], {"name": "paper-watch", "version": 2})
 
     def test_error_shape_keeps_code_and_fields(self):
@@ -121,7 +129,7 @@ class ActivationsTests(unittest.TestCase):
         self.assertEqual(r.code, "workflow_activation.invalid")
         self.assertEqual(r.fields[0]["field"], "foo")
 
-    def test_a_bad_name_is_refused_before_any_request(self):
+    def test_a_bad_id_is_refused_before_any_request(self):
         c, s = _client()
         r = c.activations.get("a/b")
         self.assertFalse(r.success)

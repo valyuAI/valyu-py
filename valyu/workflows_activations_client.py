@@ -2,13 +2,15 @@
 Monitor triggers for graph workflows: turn the triggers of a saved workflow on
 and off, read the matches, and run a test.
 
-    client.workflows.activations   create / get / update / delete / on / off /
-                                   diff / events / test / list / preview_triggers
+    client.workflows.activations   list / create / get / update / delete / on / off /
+                                   pause / resume / diff / events / test /
+                                   preview_triggers
 
 A workflow with `triggers` blocks (kind "monitor") starts one run for each match
 of its monitors. The activation is the switch: it pins one version, says whether
 the trigger is on, and can set a daily cap. A workflow has one activation, and it
-cannot also have a schedule.
+cannot also have a schedule. An activation has an `id` (`wfa_...`); every call
+after `create()` takes that id.
 
 Every method returns a `WorkflowApiResponse` (never raises for an API error).
 """
@@ -16,7 +18,7 @@ Every method returns a `WorkflowApiResponse` (never raises for an API error).
 from typing import Any, Dict, Optional, Union
 
 from valyu.types.workflows import WorkflowApiResponse, WorkflowDefinition
-from valyu.workflows_graph_client import _GraphBase, _segment
+from valyu.workflows_graph_client import _GraphBase, _idem, _segment
 
 
 class _Unset:
@@ -40,36 +42,41 @@ def _kept(**fields: Any) -> Dict[str, Any]:
 class WorkflowActivationsClient(_GraphBase):
     """Turn monitor triggers on and off for saved workflows."""
 
-    def _path(self, name: str, tail: str = "") -> str:
-        return f"/{_segment(name)}/activation{tail}"
-
-    def _named(
+    def _by_id(
         self,
         method: str,
-        name: str,
+        activation_id: str,
         tail: str = "",
         *,
-        owner_org: Optional[str] = None,
         params: Optional[Dict[str, Any]] = None,
         json: Optional[Dict[str, Any]] = None,
-        headers: Optional[Dict[str, str]] = None,
     ) -> WorkflowApiResponse:
         try:
-            path = self._path(name, tail)
+            path = f"/activations/{_segment(activation_id)}{tail}"
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
-        merged = {"owner_org": owner_org}
-        merged.update(params or {})
-        return self._call(method, path, params=merged, json=json, headers=headers)
+        return self._call(method, path, params=params, json=json)
 
-    def list(self, limit: Optional[int] = None, cursor: Optional[str] = None) -> WorkflowApiResponse:
-        """List the activations of your organisation. Follow `data["next_cursor"]`."""
-        return self._call("GET", "/activations", params={"limit": limit, "cursor": cursor})
+    def list(
+        self,
+        workflow: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List the activations of your organisation, with `monitors_used` and `monitors_limit`.
+        `status` is off, active, paused (you paused it) or one of the `paused_*` states.
+        `limit` is 1 to 100 (default 25). Follow `data["next_cursor"]` (`response.next_cursor`)."""
+        return self._call(
+            "GET", "/activations",
+            params={"workflow": workflow, "status": status, "limit": limit, "cursor": cursor},
+        )
 
     def create(
         self,
-        name: str,
+        workflow: str,
         version: Optional[int] = None,
+        owner_org: Optional[str] = None,
         enabled: Optional[bool] = None,
         daily_cap: Optional[int] = None,
         modules: Optional[Dict[str, bool]] = None,
@@ -77,21 +84,23 @@ class WorkflowActivationsClient(_GraphBase):
         allow_publish: Optional[bool] = None,
         allow_ultrasearch: Optional[bool] = None,
         webhook_url: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> WorkflowApiResponse:
-        """Create the activation of a saved workflow and turn it on (`enabled=False` saves it off).
+        """Create the activation of a saved workflow (the `workflow` name) and turn it on
+        (`enabled=False` saves it off). A workflow has one activation.
 
-        Needs a subscription plan and an API key with no budget cap. The answer has the run
-        `estimate`. With `webhook_url`, it also has `webhook_secret`: save it, because the API
-        shows it once. `run_name` can use {date}, {time} and {title} (UTC)."""
-        try:
-            path = self._path(name)
-        except ValueError as e:
-            return WorkflowApiResponse(success=False, error=str(e))
+        Needs a subscription plan and an API key with no budget cap. The answer (201) has the
+        activation `id` and the run `estimate`. With `webhook_url`, it also has `webhook_secret`:
+        save it, because the API shows it once. `run_name` can use {date}, {time} and {title} (UTC).
+        `daily_cap` is 1 to 10000. With `idempotency_key` (8 to 128 characters), a repeat call with
+        the same request returns the same activation (200, `idempotent_replayed` is True)."""
         return self._call(
             "POST",
-            path,
+            "/activations",
             json=_body(
+                workflow=workflow,
                 version=version,
+                owner_org=owner_org,
                 enabled=enabled,
                 daily_cap=daily_cap,
                 modules=modules,
@@ -100,15 +109,16 @@ class WorkflowActivationsClient(_GraphBase):
                 allow_ultrasearch=allow_ultrasearch,
                 webhook_url=webhook_url,
             ),
+            headers=_idem(idempotency_key),
         )
 
-    def get(self, name: str, owner_org: Optional[str] = None) -> WorkflowApiResponse:
-        """Read the activation: status, daily cap, counts of today (UTC), last runs and warnings."""
-        return self._named("GET", name, owner_org=owner_org)
+    def get(self, activation_id: str) -> WorkflowApiResponse:
+        """Read an activation: status, daily cap, counts of today (UTC), last runs and warnings."""
+        return self._by_id("GET", activation_id)
 
     def update(
         self,
-        name: str,
+        activation_id: str,
         version: Optional[int] = None,
         daily_cap: Any = UNSET,
         modules: Optional[Dict[str, bool]] = None,
@@ -116,7 +126,6 @@ class WorkflowActivationsClient(_GraphBase):
         allow_publish: Optional[bool] = None,
         allow_ultrasearch: Optional[bool] = None,
         webhook_url: Any = UNSET,
-        owner_org: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """Move to another `version`, set the daily cap, or change the run options.
         Send only what changes. `daily_cap=None` clears the cap and `webhook_url=None`
@@ -129,62 +138,61 @@ class WorkflowActivationsClient(_GraphBase):
             allow_ultrasearch=allow_ultrasearch,
         )
         body.update(_kept(daily_cap=daily_cap, webhook_url=webhook_url))
-        return self._named("PATCH", name, owner_org=owner_org, json=body)
+        return self._by_id("PATCH", activation_id, json=body)
 
-    def delete(self, name: str, owner_org: Optional[str] = None) -> WorkflowApiResponse:
-        """Delete the activation and its monitors. Past runs stay."""
-        return self._named("DELETE", name, owner_org=owner_org)
+    def delete(self, activation_id: str) -> WorkflowApiResponse:
+        """Delete the activation and its monitors. Past runs stay. The answer has `id`, `deleted`
+        and `deleted_at`."""
+        return self._by_id("DELETE", activation_id)
 
-    def on(self, name: str, owner_org: Optional[str] = None) -> WorkflowApiResponse:
+    def on(self, activation_id: str) -> WorkflowApiResponse:
         """Turn the trigger on. After an automatic pause, this starts the counts again."""
-        return self._named("POST", name, "/on", owner_org=owner_org)
+        return self._by_id("POST", activation_id, "/on")
 
-    def off(self, name: str, owner_org: Optional[str] = None) -> WorkflowApiResponse:
+    def off(self, activation_id: str) -> WorkflowApiResponse:
         """Turn the trigger off."""
-        return self._named("POST", name, "/off", owner_org=owner_org)
+        return self._by_id("POST", activation_id, "/off")
 
-    def diff(self, name: str, version: int, owner_org: Optional[str] = None) -> WorkflowApiResponse:
-        """Free. The trigger blocks that a move to `version` would add, change, remove or keep."""
-        return self._named("GET", name, "/diff", owner_org=owner_org, params={"version": version})
+    def pause(self, activation_id: str) -> WorkflowApiResponse:
+        """Pause the activation. Matching stops like `off`; the status is `paused` and
+        `pause_reason` says that the owner paused it. `resume()` or `on()` turns it on again."""
+        return self._by_id("POST", activation_id, "/pause")
+
+    def resume(self, activation_id: str) -> WorkflowApiResponse:
+        """Resume a paused or off activation. The same as `on()`: the same checks (plan, consents)."""
+        return self._by_id("POST", activation_id, "/resume")
+
+    def diff(self, activation_id: str, version: int) -> WorkflowApiResponse:
+        """Compare the trigger blocks of the pinned version with another `version`."""
+        return self._by_id("GET", activation_id, "/diff", params={"version": version})
 
     def events(
         self,
-        name: str,
+        activation_id: str,
         status: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
-        owner_org: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """List the matches of the last 14 days, newest first. `status` filters (for example
-        "started", "capped" or "failed_missing_input"). Follow `data["next_cursor"]`."""
-        return self._named(
-            "GET",
-            name,
-            "/events",
-            owner_org=owner_org,
+        "started", "capped" or "failed_missing_input"). `limit` is 1 to 100 (default 25).
+        Follow `data["next_cursor"]`."""
+        return self._by_id(
+            "GET", activation_id, "/events",
             params={"status": status, "limit": limit, "cursor": cursor},
         )
 
     def test(
         self,
-        name: str,
-        sample: Dict[str, Any],
+        activation_id: str,
+        sample: Optional[Dict[str, Any]] = None,
         *,
         confirm: bool,
-        block: Optional[str] = None,
-        idempotency_key: Optional[str] = None,
-        owner_org: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """Start ONE REAL, PAID run from a sample (one value per input). `confirm=True` is required:
-        the API refuses the call without it, and nothing starts. A test run does not count toward
-        the daily cap. `idempotency_key` makes a repeat return the same run."""
-        return self._named(
-            "POST",
-            name,
-            "/test",
-            owner_org=owner_org,
-            json=_body(sample=sample, confirm=confirm, block=block),
-            headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
+        the API refuses the call without it (`workflow_activation.confirm_required`), and nothing
+        starts. A test run does not count toward the daily cap."""
+        return self._by_id(
+            "POST", activation_id, "/test", json=_body(sample=sample, confirm=confirm)
         )
 
     def preview_triggers(
@@ -194,9 +202,10 @@ class WorkflowActivationsClient(_GraphBase):
         version: Optional[int] = None,
     ) -> WorkflowApiResponse:
         """Free. Check the trigger blocks of a definition (or of a saved `name` and `version`).
-        An answer with `data["ok"] == False` lists the errors. It also gives the extract schema."""
+        An answer with `data["ok"] == False` lists the errors. Creates nothing.
+        The same as `definitions.canonical.validate_triggers()`."""
         return self._call(
             "POST",
-            "/validate/triggers",
+            "/definitions/validate/triggers",
             json=_body(definition=definition, name=name, version=version),
         )

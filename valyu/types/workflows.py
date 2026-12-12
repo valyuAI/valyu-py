@@ -395,6 +395,7 @@ class WorkflowTriggerBlock(TypedDict, total=False):
 
 WorkflowActivationStatus = Literal[
     "off",
+    "paused",  # you paused it with `activations.pause()`
     "active",
     "paused_failures",
     "paused_credits",
@@ -416,7 +417,8 @@ WorkflowActivationEventStatus = Literal[
 
 
 class WorkflowActivation(TypedDict, total=False):
-    """`data` of an activation call: the monitor trigger of one workflow."""
+    """`data` of an activation call: the monitor trigger of one workflow. `id` is the id that
+    every call after `create()` takes."""
 
     id: str
     workflow: Dict[str, Any]  # name, version, owner_org
@@ -563,6 +565,12 @@ class WorkflowApiResponse(BaseModel):
     `fields` and `details` hold the error body (`{ error, code, fields?,
     details? }`). `status_code` is the HTTP status. `headers` holds the response
     headers.
+
+    Header values are also in their own fields: `retry_after` (seconds; sent on
+    every 429, on a run that is not over, and on a run delete that goes on),
+    `etag` (a run read) and `idempotent_replayed` (True when an
+    `Idempotency-Key` call returned the earlier result and started nothing).
+    `id` and `next_cursor` read `data["id"]` and `data["next_cursor"]`.
     """
 
     success: bool
@@ -573,6 +581,26 @@ class WorkflowApiResponse(BaseModel):
     fields: Optional[List[Dict[str, Any]]] = None
     details: Optional[Dict[str, Any]] = None
     headers: Optional[Dict[str, str]] = None
+    retry_after: Optional[float] = None
+    etag: Optional[str] = None
+    idempotent_replayed: Optional[bool] = None
+
+    @property
+    def id(self) -> Optional[str]:
+        """`data["id"]`: the id of the object that the call returned (None when it has none)."""
+        value = (self.data or {}).get("id")
+        return value if isinstance(value, str) else None
+
+    @property
+    def next_cursor(self) -> Optional[str]:
+        """`data["next_cursor"]` of a list: pass it as `cursor` to read the next page. None on the last page."""
+        value = (self.data or {}).get("next_cursor")
+        return value if isinstance(value, str) else None
+
+    @property
+    def not_modified(self) -> bool:
+        """True for a 304 answer to a call with `if_none_match`: the thing has not changed."""
+        return self.status_code == 304
 
 
 class WorkflowFileResponse(BaseModel):
@@ -586,3 +614,44 @@ class WorkflowFileResponse(BaseModel):
     sha256: Optional[str] = None
     error: Optional[str] = None
     code: Optional[str] = None
+
+
+WorkflowForkReview = Literal["reuse", "ask"]
+
+
+class WorkflowForkPlan(TypedDict, total=False):
+    """`data` of `runs.fork_preview()`: which steps a fork reuses and which it runs again."""
+
+    from_run: Dict[str, Any]
+    target: Dict[str, Any]
+    source_inputs: Dict[str, Any]
+    changed_inputs: List[str]
+    as_of: str
+    plan_digest: str  # pass it to `runs.fork()` to start exactly this plan
+    create_available: bool
+    create_blocked: Optional[Dict[str, Any]]
+    counts: Dict[str, int]
+    steps: List[Dict[str, Any]]
+    removed: List[Dict[str, Any]]
+    consents_needed: List[str]
+
+
+class WorkflowRunShare(TypedDict, total=False):
+    """`data` of `runs.get_share()` and `runs.set_share()`: the public read-only link of a run."""
+
+    run_id: str
+    public: bool
+    token: Optional[str]
+    url: Optional[str]
+    shared_at: Optional[str]
+
+
+class WorkflowTaskLocation(TypedDict, total=False):
+    """`data` of `runs.find_task()`: the run and step that made a task. It has no `id`."""
+
+    task_id: str
+    run_id: str
+    step_id: str
+    item: Optional[str]
+    version: Optional[int]
+    report_url: Optional[str]
