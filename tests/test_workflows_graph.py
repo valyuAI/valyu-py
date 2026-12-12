@@ -151,7 +151,7 @@ class DefinitionsTests(unittest.TestCase):
             "details": {"latest_version": 4},
         }
         c, _ = _client(ok=False, status=400, body=body)
-        r = c.runs.start("w", tier="x")
+        r = c.runs.start("w")
         self.assertIn("field tier: must be fast, standard or heavy", r.error)
         self.assertIn("latest_version 4", r.error)
 
@@ -196,7 +196,6 @@ class RunsTests(unittest.TestCase):
         r = c.runs.start(
             "deal-screen",
             inputs={"brand": "Acme"},
-            tier="heavy",
             allow_ultrasearch=True,
             mcp_credentials={"crm": {"type": "bearer", "token": "t"}},
             idempotency_key="key-12345678",
@@ -208,13 +207,24 @@ class RunsTests(unittest.TestCase):
             {
                 "workflow": "deal-screen",
                 "inputs": {"brand": "Acme"},
-                "tier": "heavy",
                 "allow_ultrasearch": True,
                 "mcp_credentials": {"crm": {"type": "bearer", "token": "t"}},
             },
         )
         self.assertEqual(kw["headers"], {"Idempotency-Key": "key-12345678"})
         self.assertEqual(r.data["run_id"], "wfr_1")
+
+    def test_run_tier_is_deprecated_warned_and_not_sent(self):
+        import warnings
+        c, s = _client()
+        for call in (c.runs.start, c.runs.estimate):
+            with warnings.catch_warnings(record=True) as w:
+                warnings.simplefilter("always")
+                call("w", tier="fast")
+            self.assertEqual(len(w), 1)
+            self.assertTrue(issubclass(w[0].category, DeprecationWarning))
+            self.assertIn("set on each verify step", str(w[0].message))
+            self.assertNotIn("tier", _last(s)[2]["json"])
 
     def test_estimate_path(self):
         c, s = _client()

@@ -24,6 +24,7 @@ code, step and path. `code`, `fields` and `details` hold the raw error body.
 """
 
 import base64
+import warnings
 import mimetypes
 import os
 import time
@@ -477,6 +478,15 @@ class WorkflowDefinitionsCanonicalClient(_GraphBase):
         )
 
 
+def _warn_run_tier(tier: Optional[str]) -> None:
+    if tier is not None:
+        warnings.warn(
+            "tier is set on each verify step in the workflow; this argument is ignored",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+
+
 class WorkflowRunsClient(_GraphBase):
     """Start and manage runs of graph workflows."""
 
@@ -487,7 +497,6 @@ class WorkflowRunsClient(_GraphBase):
         version: Optional[int],
         owner_org: Optional[str],
         modules: Optional[Dict[str, bool]],
-        tier: Optional[str],
         name: Optional[str],
         allow_publish: Optional[bool],
         allow_ultrasearch: Optional[bool],
@@ -501,7 +510,6 @@ class WorkflowRunsClient(_GraphBase):
                 "owner_org": owner_org,
                 "inputs": inputs,
                 "modules": modules,
-                "tier": tier,
                 "name": name,
                 "allow_publish": allow_publish,
                 "allow_ultrasearch": allow_ultrasearch,
@@ -521,14 +529,15 @@ class WorkflowRunsClient(_GraphBase):
         allow_publish: Optional[bool] = None,
         allow_ultrasearch: Optional[bool] = None,
     ) -> WorkflowApiResponse:
-        """Estimate a run. Creates nothing. Inputs may be partial; a missing consent
+        """Estimate a run. Creates nothing. `tier` is deprecated and ignored: set the tier on each verify step. Inputs may be partial; a missing consent
         is listed in `data["consents_needed"]`. `data["estimate"]` has `currency`
         (credits), `min` and `max`, and `usd` (`min` and `max`, on a newer server). The estimate is provisional."""
+        _warn_run_tier(tier)
         return self._call(
             "POST",
             "/runs/estimate",
             json=self._run_body(
-                workflow, inputs, version, owner_org, modules, tier, None,
+                workflow, inputs, version, owner_org, modules, None,
                 allow_publish, allow_ultrasearch, None, None,
             ),
         )
@@ -551,12 +560,14 @@ class WorkflowRunsClient(_GraphBase):
         """Start a run. This reserves spend. `workflow` is the name of a definition, or
         `<owner>/<name>`. `idempotency_key` (8 to 128 characters) makes a repeat call
         return the same run. A step with paid Ultrasearch needs `allow_ultrasearch=True`.
-        A shared definition that can publish needs `allow_publish=True`."""
+        A shared definition that can publish needs `allow_publish=True`.
+        `tier` is deprecated and ignored: set the tier on each verify step."""
+        _warn_run_tier(tier)
         return self._call(
             "POST",
             "/runs",
             json=self._run_body(
-                workflow, inputs, version, owner_org, modules, tier, name,
+                workflow, inputs, version, owner_org, modules, name,
                 allow_publish, allow_ultrasearch, mcp_credentials, webhook_url,
             ),
             headers=_idem(idempotency_key),
