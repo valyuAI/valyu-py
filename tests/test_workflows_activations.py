@@ -109,8 +109,19 @@ class ActivationsTests(unittest.TestCase):
         self.assertEqual((m, url), ("POST", f"{BASE}/wfa_1/test"))
         self.assertEqual(kw["json"], {"sample": {"company": "Acme"}, "confirm": True})
         self.assertIsNone(kw["headers"])
-        c.activations.test("wfa_1", {"company": "Acme"}, confirm=True, idempotency_key="key-12345678")
+        c.activations.test("wfa_1", {"company": "Acme"}, confirm=True, idempotency_key="key-12345678", block="new_paper")
         self.assertEqual(_last(s)[2]["headers"], {"Idempotency-Key": "key-12345678"})
+        self.assertEqual(
+            _last(s)[2]["json"], {"sample": {"company": "Acme"}, "confirm": True, "block": "new_paper"}
+        )
+
+    def test_test_repeat_answers_200_without_a_replay_header(self):
+        c, s = _client(status=200, body={"run_id": "wfr_1", "activation": {"id": "wfa_1"}})
+        r = c.activations.test("wfa_1", {}, confirm=True, idempotency_key="key-12345678")
+        self.assertTrue(r.success)
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(r.idempotent_replayed)
+        self.assertEqual(r.data["run_id"], "wfr_1")
 
     def test_preview_triggers_uses_the_definitions_path(self):
         c, s = _client(body={"ok": True})

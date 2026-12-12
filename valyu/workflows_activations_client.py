@@ -184,21 +184,27 @@ class WorkflowActivationsClient(_GraphBase):
     def test(
         self,
         activation_id: str,
-        sample: Optional[Dict[str, Any]] = None,
+        sample: Dict[str, Any],
         *,
         confirm: bool,
+        block: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> WorkflowApiResponse:
-        """Start ONE REAL, PAID run from a sample (one value per input). `confirm=True` is required:
-        the API refuses the call without it (`workflow_activation.confirm_required`), and nothing
-        starts. A test run does not count toward the daily cap. With `idempotency_key`
-        (8 to 128 characters), a repeat call returns the same run."""
+        """Start ONE REAL, PAID run from a sample (one value per workflow input: what the monitor
+        would have read from a match). `confirm=True` is required: the API refuses the call
+        without it (`workflow_activation.confirm_required`), and nothing starts. `block` is the
+        trigger block to test (default: the first). A test run does not count toward the daily cap.
+
+        The answer is `{run_id, activation}`. With `idempotency_key` (8 to 128 characters), the first
+        call answers 202; a repeat with the same key answers 200 with the same run. A repeat has NO
+        `Idempotent-Replayed` header here, so `idempotent_replayed` stays None: read `status_code`."""
         try:
             path = f"/activations/{_segment(activation_id)}/test"
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
         return self._call(
-            "POST", path, json=_body(sample=sample, confirm=confirm), headers=_idem(idempotency_key)
+            "POST", path, json=_body(sample=sample, confirm=confirm, block=block),
+            headers=_idem(idempotency_key),
         )
 
     def preview_triggers(

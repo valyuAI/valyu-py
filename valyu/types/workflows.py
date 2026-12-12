@@ -434,6 +434,19 @@ class WorkflowActivation(TypedDict, total=False):
     estimate: Dict[str, Any]  # create only
     diff: Dict[str, Any]  # after a version move
     webhook_secret: str  # shown once, when webhook_url is set or changed
+    consecutive_failures: int
+    created_by_key_id: str
+    created_at: str
+    updated_at: str
+    needs_allow_publish: bool
+    needs_allow_ultrasearch: bool
+
+
+class WorkflowActivationTestResult(TypedDict, total=False):
+    """`data` of `activations.test()`: the run that the test started and the activation."""
+
+    run_id: str
+    activation: WorkflowActivation
 
 
 class WorkflowActivationEvent(TypedDict, total=False):
