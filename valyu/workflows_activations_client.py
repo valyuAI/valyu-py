@@ -65,7 +65,8 @@ class WorkflowActivationsClient(_GraphBase):
         cursor: Optional[str] = None,
     ) -> WorkflowApiResponse:
         """List the activations of your organisation, with `monitors_used` and `monitors_limit`.
-        `status` is off, active, paused (you paused it) or one of the `paused_*` states.
+        `status` is active, paused (you paused it, or turned it off) or one of the `paused_*` states.
+        `status="off"` still works as an alias of `paused`.
         `limit` is 1 to 100 (default 25). Follow `data["next_cursor"]` (`response.next_cursor`)."""
         return self._call(
             "GET", "/activations",
@@ -150,16 +151,17 @@ class WorkflowActivationsClient(_GraphBase):
         return self._by_id("POST", activation_id, "/on")
 
     def off(self, activation_id: str) -> WorkflowApiResponse:
-        """Turn the trigger off."""
+        """Turn the trigger off. The same as `pause()`: the status is `paused` and `pause_reason` is
+        "paused by the owner"."""
         return self._by_id("POST", activation_id, "/off")
 
     def pause(self, activation_id: str) -> WorkflowApiResponse:
-        """Pause the activation. Matching stops like `off`; the status is `paused` and
+        """Pause the activation. Matching stops; the status is `paused` and
         `pause_reason` says that the owner paused it. `resume()` or `on()` turns it on again."""
         return self._by_id("POST", activation_id, "/pause")
 
     def resume(self, activation_id: str) -> WorkflowApiResponse:
-        """Resume a paused or off activation. The same as `on()`: the same checks (plan, consents)."""
+        """Resume a paused activation. The same as `on()`: the same checks (plan, consents)."""
         return self._by_id("POST", activation_id, "/resume")
 
     def diff(self, activation_id: str, version: int) -> WorkflowApiResponse:

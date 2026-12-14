@@ -994,7 +994,7 @@ class DeepResearchClient:
         Args:
             limit: Maximum number of tasks to return (1-100, default: all if not specified)
             exclude_workflow_tasks: Leave out the tasks that a workflow run made (a newer server;
-                an older server ignores it). Default: False.
+                an older server ignores it). A task that a one-step workflow made has `workflow_one_step`. Default: False.
 
         Returns:
             DeepResearchListResponse with list of tasks

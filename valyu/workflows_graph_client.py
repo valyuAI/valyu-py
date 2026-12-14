@@ -227,7 +227,8 @@ class WorkflowDefinitionsClient(_GraphBase):
 
     def validate(self, definition: Union[WorkflowDefinition, Dict[str, Any]]) -> WorkflowApiResponse:
         """Compile a definition. Stores nothing. A bad definition is `success=True`
-        with `data["ok"] == False` and `data["errors"]`."""
+        with `data["ok"] == False` and `data["errors"]`. The answer can have `suggestions`
+        (`WorkflowSuggestion`): hints such as `verify_suggested`. They never block a save."""
         return self._call("POST", "/validate", json={"definition": definition})
 
     def save(
@@ -237,6 +238,7 @@ class WorkflowDefinitionsClient(_GraphBase):
         layout: Optional[Dict[str, Dict[str, float]]] = None,
     ) -> WorkflowApiResponse:
         """Save the next version of a definition (the server sets `version`).
+        The answer can have `warnings` and `suggestions` (`WorkflowSuggestion`).
         `base_version` makes a lost race a 409 `workflow_definition.version_conflict`."""
         return self._call(
             "POST",
@@ -252,13 +254,18 @@ class WorkflowDefinitionsClient(_GraphBase):
         name: str,
         layout: Dict[str, Dict[str, float]],
         version: Optional[int] = None,
+        dismissed: Optional[Dict[str, str]] = None,
     ) -> WorkflowApiResponse:
-        """Change the editor positions of steps. Does not change the compile digest."""
+        """Change the editor positions of steps. Does not change the compile digest.
+        `dismissed` (`{"<step>:<code>": "<inputs_key>"}`) records the suggestions that you
+        dismissed; `{}` clears them. The answer shows `dismissed`."""
         try:
             path = f"/{_segment(name)}/layout"
         except ValueError as e:
             return WorkflowApiResponse(success=False, error=str(e))
-        return self._call("PUT", path, json=_drop_none({"layout": layout, "version": version}))
+        return self._call(
+            "PUT", path, json=_drop_none({"layout": layout, "version": version, "dismissed": dismissed})
+        )
 
     def fork(
         self,
@@ -447,10 +454,18 @@ class WorkflowDefinitionsCanonicalClient(_GraphBase):
         )
 
     def set_layout(
-        self, name: str, layout: Dict[str, Dict[str, float]], version: Optional[int] = None
+        self,
+        name: str,
+        layout: Dict[str, Dict[str, float]],
+        version: Optional[int] = None,
+        dismissed: Optional[Dict[str, str]] = None,
     ) -> WorkflowApiResponse:
-        """Change the editor positions of steps (`{step id: {x, y}}`) without a new version."""
-        return self._by_name("PUT", name, "/layout", json=_drop_none({"layout": layout, "version": version}))
+        """Change the editor positions of steps (`{step id: {x, y}}`) without a new version.
+        `dismissed` (`{"<step>:<code>": "<inputs_key>"}`) records the suggestions that you
+        dismissed; `{}` clears them. The answer shows `dismissed`."""
+        return self._by_name(
+            "PUT", name, "/layout", json=_drop_none({"layout": layout, "version": version, "dismissed": dismissed})
+        )
 
     def share(self, name: str, orgs: List[str], forkable: Optional[bool] = None) -> WorkflowApiResponse:
         """Replace the list of organisations that can see and run a name. An empty list stops
@@ -681,8 +696,32 @@ class WorkflowRunsClient(_GraphBase):
             "GET", run_id, "/steps/{}/items", seg=step, params={"limit": limit, "cursor": cursor}
         )
 
+    def conflicts(
+        self,
+        run_id: str,
+        step_id: str,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> WorkflowApiResponse:
+        """List the conflicts that a verify step found and how it decided each one.
+
+        Open conflicts come first. `limit` is 1 to 50 (default 25); follow `next_cursor`
+        (`response.next_cursor`). `status` keeps only the conflicts with that status.
+        `data` has `step`, `attempt`, `conflicts` (`WorkflowConflict`), `conflict_summary`
+        (counts of all conflicts by status), `total` (the conflicts that match `status`),
+        `next_cursor` and `conflicts_available`. When `conflicts_available` is False, the
+        answer has `conflicts_unavailable_reason` (`not_recorded` or `step_not_finished`)."""
+        return self._with(
+            "GET", run_id, "/steps/{}/conflicts", seg=step_id,
+            params={"limit": limit, "cursor": cursor, "status": status},
+        )
+
     def get_checkpoint(self, run_id: str, checkpoint_id: str) -> WorkflowApiResponse:
-        """Read a checkpoint: the reviewed outputs, the editable lists and the `revision`."""
+        """Read a checkpoint: the reviewed outputs, the editable lists and the `revision`.
+        The answer also has `conflicts`, `conflict_summary`, `conflicts_total`, `conflicts_available`
+        and `conflicts_unavailable_reason` for the verify step that it reviews. A for-each step that
+        has items is only under `item_steps` (not under `reviewed`)."""
         return self._with("GET", run_id, "/checkpoints/{}", seg=checkpoint_id)
 
     def approve_checkpoint(
