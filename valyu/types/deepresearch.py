@@ -1067,6 +1067,7 @@ class DeepResearchTaskListItem(BaseModel):
     created_at: str
     title: Optional[str] = None
     public: Optional[bool] = None
+    workflow_one_step: Optional[bool] = None  # True for a task that a one-step workflow run made
 
 
 class DeepResearchListResponse(BaseModel):

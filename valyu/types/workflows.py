@@ -394,7 +394,7 @@ class WorkflowTriggerBlock(TypedDict, total=False):
 
 
 WorkflowActivationStatus = Literal[
-    "off",
+    "off",  # old records only: the API now reads a turned-off activation as "paused"
     "paused",  # you paused it with `activations.pause()`
     "active",
     "paused_failures",
@@ -430,7 +430,7 @@ class WorkflowActivation(TypedDict, total=False):
     blocks: List[Dict[str, Any]]
     today: Dict[str, Any]  # day (UTC), events, started, failed_missing_input, capped
     last_runs: List[Dict[str, Any]]
-    warnings: List[Dict[str, str]]
+    warnings: List[Dict[str, str]]  # for example code "near_step_limit": the workflow has 80% or more of the 100-step limit
     estimate: Dict[str, Any]  # create only
     diff: Dict[str, Any]  # after a version move
     webhook_secret: str  # shown once, when webhook_url is set or changed
@@ -440,6 +440,47 @@ class WorkflowActivation(TypedDict, total=False):
     updated_at: str
     needs_allow_publish: bool
     needs_allow_ultrasearch: bool
+
+
+class WorkflowSuggestion(TypedDict, total=False):
+    """One item of `suggestions` in the answer of validate, save and fork. A hint, never an error.
+    Dismiss one with `definitions.set_layout(..., dismissed={"<step>:<code>": "<inputs_key>"})`."""
+
+    code: str  # for example "verify_suggested"
+    step: str
+    shape: str
+    message: str
+    inputs_key: str
+    fix: Dict[str, Any]
+
+
+class WorkflowConflict(TypedDict, total=False):
+    """One item of `data["conflicts"]` from `runs.conflicts()` (and of a checkpoint read)."""
+
+    status: str  # how the verify step decided the conflict; open ones come first
+
+
+class WorkflowConflictsPage(TypedDict, total=False):
+    """`data` of `runs.conflicts()`."""
+
+    step: str
+    attempt: int
+    conflicts: List[Dict[str, Any]]
+    conflict_summary: Dict[str, int]
+    total: int
+    next_cursor: Optional[str]
+    conflicts_available: bool
+    conflicts_unavailable_reason: str  # "not_recorded" or "step_not_finished"; only when not available
+
+
+class WorkflowCheckpointConflicts(TypedDict, total=False):
+    """Fields that a checkpoint read adds for the verify step that it reviews."""
+
+    conflicts: List[Dict[str, Any]]
+    conflict_summary: Dict[str, int]
+    conflicts_total: int
+    conflicts_available: bool
+    conflicts_unavailable_reason: str
 
 
 class WorkflowActivationTestResult(TypedDict, total=False):

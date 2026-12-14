@@ -448,6 +448,7 @@ fork = wf.runs.fork(run_id, inputs={"company": "Beta"}, plan_digest=plan.data["p
                     idempotency_key="fork-beta-1")        # reserves spend for the steps that run again
 
 wf.runs.findings(run_id, "V1")                # what a verify step found
+wf.runs.conflicts(run_id, "V1", limit=25, status=None)   # conflicts of a verify step (paged: .next_cursor)
 wf.runs.find_task(task_id)                    # the run and step that made a task
 wf.runs.delete(run_id)                        # a finished run; a 202 says call again after .retry_after seconds
 ```
@@ -457,6 +458,8 @@ Idempotency: `runs.start()`, `runs.fork()`, `runs.retry()`, `schedules.create()`
 Headers: `response.retry_after` (seconds) is set on every 429, on a run read while the run is not over and on a run delete that goes on. `runs.get(run_id, if_none_match=response.etag)` answers 304 (`response.not_modified`, `data` is `None`) when the run has not changed. `runs.wait()` does this for you and waits out a longer `Retry-After`.
 
 #### Task templates (deprecated)
+
+`validate`, `save` and `fork` answers can have `data["suggestions"]` (`WorkflowSuggestion`: `code`, `step`, `shape`, `message`, `inputs_key`, `fix`). A suggestion is a hint and never blocks a save. To hide one, pass `dismissed={"<step>:<code>": "<inputs_key>"}` to `definitions.set_layout()` (`{}` clears). A workflow can have up to 100 steps; the answer has a `near_step_limit` warning at 80 steps. A turned-off activation now has the status `paused`.
 
 The task template methods below keep working and emit a `DeprecationWarning`. Use the graph workflows above.
 

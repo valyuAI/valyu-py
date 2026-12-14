@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.15.5
+
+Workflows catch up with the API. Existing methods and arguments work as before.
+
+- New `workflows.runs.conflicts(run_id, step_id, limit=None, cursor=None, status=None)`: the conflicts that a verify step found and how it decided each one. It is paged (`limit` 1 to 50; read `response.next_cursor`). The answer has `conflicts`, `conflict_summary`, `total`, `conflicts_available` and, when not available, `conflicts_unavailable_reason`.
+- A checkpoint read has `conflicts`, `conflict_summary`, `conflicts_total`, `conflicts_available` and `conflicts_unavailable_reason`. A run read has `conflict_summary` on verify steps. A for-each step that has items is only under `item_steps` of a checkpoint (not under `reviewed`).
+- `definitions.validate()`, `save()` and `fork()` answers can have `suggestions`. `definitions.set_layout()` (also on `definitions.canonical`) takes `dismissed` to hide suggestions, and the answer shows `dismissed`.
+- Activation status: a turned-off activation now reads as `paused` (`activations.off()` is the same as `pause()`). `off` stays in the `WorkflowActivationStatus` type for old records, and `status="off"` still works as a filter. An activation can have the warning `near_step_limit`.
+- A workflow can have up to 100 steps (was 50).
+- A task in `deepresearch.list()` can have `workflow_one_step`. `exclude_workflow_tasks` is documented.
+- New types: `WorkflowSuggestion`, `WorkflowConflict`, `WorkflowConflictsPage`, `WorkflowCheckpointConflicts`.
+
 ## 2.15.4
 
 - `search()` accepts a new `highlights` argument, on `Valyu` and `AsyncValyu`. Pass `True`, or an object with optional `max_characters` (integer, 500 to 25000) and `query` (string, up to 1000 characters). A result then has `highlights` (verbatim passages in page order) and `highlight_scores` (0 to 1, same order) and has no `content`. The SDK sends the field only when you set it. It returns an error response before any request is sent if the options are not valid, or if `highlights` is used with `fast_mode` or `url_only`.

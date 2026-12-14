@@ -1,4 +1,4 @@
-__version__ = "2.15.4"
+__version__ = "2.15.5"
 
 from .types.response import SearchResponse, HighlightsConfig
 from .types.contents import (
@@ -93,6 +93,10 @@ from .types.workflows import (
     WorkflowActivationStatus,
     WorkflowActivationEventStatus,
     WorkflowActivationTestResult,
+    WorkflowSuggestion,
+    WorkflowConflict,
+    WorkflowConflictsPage,
+    WorkflowCheckpointConflicts,
     WorkflowForkReview,
     WorkflowForkPlan,
     WorkflowRunShare,
@@ -232,6 +236,10 @@ __all__ = [
     "WorkflowActivationStatus",
     "WorkflowActivationEventStatus",
     "WorkflowActivationTestResult",
+    "WorkflowSuggestion",
+    "WorkflowConflict",
+    "WorkflowConflictsPage",
+    "WorkflowCheckpointConflicts",
     "WorkflowForkReview",
     "WorkflowForkPlan",
     "WorkflowRunShare",
