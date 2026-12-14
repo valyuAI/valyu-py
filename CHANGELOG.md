@@ -1,11 +1,49 @@
 # Changelog
 
-## 2.14.4
+## 2.15.4
 
 - `search()` accepts a new `highlights` argument, on `Valyu` and `AsyncValyu`. Pass `True`, or an object with optional `max_characters` (integer, 500 to 25000) and `query` (string, up to 1000 characters). A result then has `highlights` (verbatim passages in page order) and `highlight_scores` (0 to 1, same order) and has no `content`. The SDK sends the field only when you set it. It returns an error response before any request is sent if the options are not valid, or if `highlights` is used with `fast_mode` or `url_only`.
 - `SearchResult.content` is now optional, and `SearchResult` has the new optional fields `highlights` and `highlight_scores`. New exported `HighlightsConfig` type.
 - Code that reads `result.content` should handle `None`: a result with highlights has no content.
-- Use `highlights` only after the API release that supports it is live on production.
+
+## 2.15.3
+
+- Workflows: the verify tier is set on each verify step in the workflow, not per run. The `tier` argument of `workflows.runs.start()` and `workflows.runs.estimate()` is deprecated. It is still accepted, it emits a `DeprecationWarning` and it is not sent.
+
+## 2.15.2
+
+Workflows catch up with the API. Existing methods, arguments and paths work as before; this release adds.
+
+- New canonical definition routes (`/v1/workflows/definitions...`). `definitions.list_page()` lists a page at a time (`q`, `scope`, `owner_org`, `limit`, `cursor`; read `response.next_cursor`). `definitions.versions_page()` and `definitions.fork_from()` (copy a shipped or forkable definition; `POST .../definitions/{name}/fork`). `definitions.canonical` has `list`, `get`, `versions`, `save`, `validate`, `validate_triggers`, `set_layout`, `share`, `delete` and `fork` on the canonical paths. The older `definitions.list()`, `get()` and the rest still call the older paths.
+- New run methods: `runs.fork_preview()` (free; which steps a fork reuses) and `runs.fork()` (`force_rerun`, `review`, `plan_digest`), `runs.delete()`, `runs.findings()`, `runs.find_task()` (the run and step of a task), `runs.get_share()` and `runs.set_share()`. `runs.list()` takes `terminal`.
+- `idempotency_key` on `runs.fork()`, `runs.retry()` and `schedules.create()`, and on `activations.create()` and `activations.test()` (`runs.start()` has it already). A repeat returns the first result; `response.idempotent_replayed` is `True`.
+- Monitor triggers: `workflows.activations` is new, by id (`/v1/workflows/activations/{id}`): `list`, `create`, `get`, `update`, `delete`, `on`, `off`, `pause`, `resume`, `diff`, `events`, `test` and `preview_triggers`. `pause()` and `resume()` are new with this release; the status `paused` means that you paused it. `test(id, sample, confirm=True, block=None, idempotency_key=None)` starts a real, paid run, so it needs `confirm=True`; the first call answers 202 and a repeat with the same key answers 200 (no `Idempotent-Replayed` header there). The answer is `{run_id, activation}` (`WorkflowActivationTestResult`). `update()` clears the daily cap with `daily_cap=None`. `WorkflowDefinition` has an optional `triggers` field. New types: `WorkflowTriggerBlock`, `WorkflowActivation`, `WorkflowActivationTestResult`, `WorkflowActivationEvent`, `WorkflowActivationStatus`, `WorkflowActivationEventStatus`.
+- `WorkflowApiResponse` has `id`, `next_cursor`, `retry_after` (seconds; every 429, a run that is not over, a run delete that goes on), `etag`, `idempotent_replayed` and `not_modified`. `runs.get()` takes `if_none_match` (a 304 gives `not_modified=True` and `data=None`). `runs.wait()` polls with the ETag and waits out a `Retry-After` that is longer than `interval`.
+- New types: `WorkflowForkPlan`, `WorkflowForkReview`, `WorkflowRunShare`, `WorkflowTaskLocation`.
+- Schedules, loops and the pdf output (also in this release): `runs.approve_checkpoint()` takes `items` for per-item review of a for-each step: `{"approve_all": True}` or `{"decisions": [...]}`. New types `WorkflowInputDef` and `WorkflowListItem` (the `list` input type), `WorkflowPreviousRun` (`previous_run` on a research step), `WorkflowLoop`, `WorkflowLoopUntil`, `WorkflowLoopCarry`, `WorkflowRunLoopView` and `WorkflowStepLoopMark`. `deepresearch.list()` takes `exclude_workflow_tasks` (a newer server).
+- New `workflows.schedules`: `create`, `list`, `get`, `update`, `delete`, `pause`, `resume`, `run_now` and `preview`. A schedule runs a saved workflow version with fixed inputs on a cadence (a fixed form or cron) in a time zone. `schedules.create()` and `update()` take `webhook_url`; each run that the schedule starts sends its webhooks to that URL, signed with the secret of the schedule (`data["webhook_secret"]` is shown once). New types `WorkflowSchedule`, `WorkflowScheduleStatus`, `WorkflowMissedPolicy`, `WorkflowRunTrigger` and `WorkflowRunWebhookPayload`.
+- Loops: `carry[step]["previous"]` is one ref or a list of 1 to 3 refs (`<step>.output_data`, `<step>.report` or `<verify step>.findings`). A `pdf` output step (`program: "agent"`) lays out the bound reports as a PDF.
+- The new definition, run, schedule and trigger routes are not on production until the API release is announced.
+
+## 2.15.1
+
+- Monitors work with every API key, including budget-capped keys. A monitor's charges count against the spend cap of the key that created it, so a capped key is the recommended way to bound what a monitor can spend.
+- `create()` and `resume()` can return a 402 with `code` `"spend_cap_reached"` (raise the creating key's spend cap) or `"insufficient_credits"` (top up) when today's charge cannot be paid. The failure's `error` ends with the API's hint on what to do.
+- `Monitor.paused_reason` and the `MonitorPausedReason` type name `"spend_cap_reached"` and `"insufficient_credits"` alongside `"subscription_required"`: the system pauses a running monitor when the creating key's cap or the organisation's balance cannot pay. `paused_reason` is `None` while the monitor is active and when you paused it yourself.
+- Documents the `monitor.paused` webhook event, `{type, monitor_id, paused_reason, paused_at}`, sent once per pause.
+
+## 2.15.0
+
+- New Monitor API: `monitor.create`, `list`, `get`, `update`, `delete`, `test_webhook`, `rotate_webhook_secret`, and the shortcuts `pause(monitor_id)` and `resume(monitor_id)`. Alerts: `monitor.alerts.list` and `get`. Feedback: `monitor.feedback.submit`, `get`, `list` and `delete`. A monitor has three independent features, each `None` (off) by default: `digest` (batch matches into a digest, for example `digest={"every": "day", "at": "09:00", "timezone": "Europe/London"}`; off delivers each match as it happens), `deep_research` (a DeepResearch task per match or per digest run, for example `deep_research={"mode": "fast"}`, or `{}` for the defaults) and `extract`. On `update()`, `digest=None` and `deep_research=None` are sent as JSON null and turn the feature off. Each method returns a response model with `success` and `status_code`, and on failure `error`, `code`, `hint`, `retryable`, `request_id`, `field_errors`, `recovery` and, for a 429, `rate_limit`. `monitor.create()` retries a 429 like `search()`. When the API sends a `hint`, the failure's `error` ends with it.
+- Monitor is available on every plan until 1 January 2027, billed in credits; from then it needs a subscription plan. From then, every Monitor call (`create()` and `resume()` included) returns a 403 `"subscription_required"` with `recovery["upgrade_url"]` for an organisation without one, and its monitors pause with `paused_reason` `"subscription_required"`.
+- Creating a monitor, or turning research or JSON output on, needs an API key without a spend cap.
+- A 2xx Monitor response is always `success=True`. If its body does not match the SDK's model, the fields are kept as sent, so the one-time `webhook_secret` from `create()`, `update()` or `rotate_webhook_secret()` is never lost.
+- Monitor models keep fields the SDK does not name yet. `MonitorAlert` has `story_id`, and its `score` may be `None`. `test_webhook()` returns your receiver's answer as `receiver_status_code` and `receiver_error`.
+- A monitor's JSON output schema is `monitor.extract.schema`, the same name as the API field.
+- Requires `pydantic>=2.3.0` (was `>=2.0.0`).
+- New `verify_monitor_webhook()` and `verify_monitor_webhook_headers()`. Both verify Standard Webhooks signatures (`webhook-id`, `webhook-timestamp`, `webhook-signature`, any of several space-separated signatures, secret with or without `whsec_`) and `X-Valyu-Signature`, reject a timestamp more than 5 minutes from now by default, sign the raw body bytes, and return `False` for any missing or malformed input instead of raising. `verify_monitor_webhook_headers()` takes the request headers as they are, matching names case-insensitively.
+- `verify_contents_webhook()` also returns `False` instead of raising for missing values, non-ASCII header values and bodies that are not valid UTF-8, and verifies the raw body bytes.
+- New exported types: `Monitor`, `MonitorDigest`, `MonitorDeepResearch` (`mode`, `query`, `settings`), `MonitorDigestConfig`, `MonitorDeepResearchConfig`, `MonitorAlert`, `MonitorAlertItem`, `MonitorFeedback`, `MonitorFieldError`, the response models, and `MonitorSource`, `MonitorDigestEvery`, `MonitorMode` and `MonitorAlertStatus`. `Monitor.digest` and `Monitor.deep_research` are `None` when the feature is off. The string aliases also accept values added to the API later.
 
 ## 2.14.3
 

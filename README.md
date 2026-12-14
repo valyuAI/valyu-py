@@ -30,7 +30,7 @@ for result in response.results:
     print(result.title, result.url)
 ```
 
-Get **$10 free credits** when you sign up at [platform.valyu.ai](https://platform.valyu.ai). No credit card required.
+Get **free credits** when you sign up at [platform.valyu.ai](https://platform.valyu.ai). No credit card required.
 
 ## APIs
 
@@ -280,6 +280,7 @@ definition = {
     "inputs": {"company": {"type": "string", "max_length": 120}},
     "steps": {
         "R1": {"kind": "research", "mode": "fast", "query": "Profile {{inputs.company}}: business, owners, risks."},
+        "V1": {"kind": "verify", "tier": "fast", "inputs": ["R1.report"]},  # the verify tier is set here, not per run
         "C1": {"kind": "checkpoint", "reviews": ["R1.report"]},
         "F1": {"kind": "output", "type": "docx", "program": "agent",
                "instructions": "A one-page brief. Plain tone.", "inputs": ["C1.R1.report"]},
@@ -298,11 +299,11 @@ for issue in check.data["errors"]:
 saved = wf.definitions.save(definition)
 
 # 3. Estimate (free). `inputs` can be partial. The estimate gives credits (`min`, `max`) and USD (`usd.min`, `usd.max`). It is provisional.
-est = wf.runs.estimate("company-brief", inputs={"company": "Acme"}, tier="fast")
+est = wf.runs.estimate("company-brief", inputs={"company": "Acme"})
 print(est.data["estimate"], est.data["consents_needed"])
 
 # 4. Start a run. This reserves spend. A repeat with the same key gives the same run.
-run = wf.runs.start("company-brief", inputs={"company": "Acme"}, tier="fast",
+run = wf.runs.start("company-brief", inputs={"company": "Acme"},
                     idempotency_key="company-brief-acme-1")
 run_id = run.data["run_id"]
 
@@ -325,7 +326,135 @@ if state.data["status"] == "completed":
 
 A definition can hold `client_data`, a JSON object of your own, at most 16,384 bytes. The server keeps it and returns it as it is, on save, get and fork.
 
+A loop repeats a group of steps, at most 5 times, and stops early when a plain test on the data holds. Steps after the loop read the last round that ran as `<loop>.<step>.<output>`. `carry` gives each round what the round before made.
+
+```python
+definition = {
+    "name": "suppliers",
+    "inputs": {"part": {"type": "string"}},
+    "steps": {
+        "search": {
+            "kind": "research",
+            "query": "Find suppliers of {{inputs.part}}. The attached file lists the suppliers found so far. Add only new ones and return the merged list.",
+            "output_schema": {"type": "object", "properties": {"suppliers": {
+                "type": "array", "maxItems": 30, "items": {"type": "object", "properties": {"name": {"type": "string"}}}}}},
+        },
+        "summary": {"kind": "research", "query": "Summarise the suppliers.",
+                    "inputs": [{"from": "find_suppliers.search.output_data"}]},
+    },
+    "loops": {
+        "find_suppliers": {
+            "steps": ["search"],
+            "max_rounds": 4,
+            "until": {"ref": "search.output_data", "path": "suppliers", "count_gte": 10},
+            "carry": {"search": {"previous": "search.output_data"}},
+        }
+    },
+    "outputs": ["summary.report"],
+}
+```
+
+`carry[step]["previous"]` is one ref or a list of 1 to 3 refs with no repeat. A ref is `<step>.output_data` (data, a JSON file), `<step>.report` (the report of a research body step) or `<verify step>.findings` (what a verify step found, a JSON file with `corrections` and `open_questions`). To make a report better in each round, stop on a verify step and carry the report and its findings. Tell the step in its `query` what to do with the carried items. Round 1 gets nothing.
+
+```python
+definition = {
+    "name": "market",
+    "inputs": {"topic": {"type": "string"}},
+    "steps": {
+        "market": {
+            "kind": "research",
+            "query": "Size the market for {{inputs.topic}}. If a report and a findings file are attached, this is a repeat round. Correct each issue in the findings file with the source it names, and keep what the verify step confirmed.",
+        },
+        "note": {"kind": "output", "type": "pdf", "program": "agent", "inputs": ["loop1.market.report"]},
+    },
+    "loops": {
+        "loop1": {
+            "steps": ["market"],
+            "max_rounds": 4,
+            "until": {"verify": {"ref": "market.report", "tier": "standard"}},
+            "carry": {"market": {"previous": ["market.report", "loop1_until.findings"]}},
+        }
+    },
+    "outputs": ["note.file"],
+}
+```
+
+A `pdf` output step (`program: "agent"`) lays out the bound reports as a PDF. It needs at least one report input, and `instructions` is optional (a request for a summary gives a short PDF). The file is `<step>.file`.
+
+A run read has `loops` (`rounds_run`, `stop`, `value`). Each copy of a body step has `loop` (`id`, `step`, `round`, `of`), and a round that did not run has `status: "skipped"` and `skip_reason: "loop_condition_met"`.
+
+To run a saved workflow on a schedule, create a schedule. It pins one version and uses fixed inputs. A schedule takes no `tier` and no upload in `inputs`. If the workflow needs `allow_publish` or `allow_ultrasearch`, send it at create. A scheduled run has `trigger` with `kind: "schedule"`, `schedule_id` and `slot`. With `webhook_url`, each scheduled run sends its webhooks (the payload has `schedule_id`), signed with the secret of the schedule.
+
+```python
+trigger = {"kind": "schedule", "cadence": {"every": "week", "weekday": "mon", "at": "09:00"}, "timezone": "Europe/London"}
+print(wf.schedules.preview(trigger=trigger).data["next_fires"])   # the next 5 fire times, nothing saved
+
+sched = wf.schedules.create("company-brief", trigger, inputs={"company": "Acme"}, run_name="Acme brief {date}")
+schedule_id = sched.data["id"]            # sched.data["next_run_at"] is the next fire
+
+wf.schedules.update(schedule_id, webhook_url="https://example.com/hook")  # run webhooks; data["webhook_secret"] is shown once
+wf.schedules.run_now(schedule_id)         # one run now; the timing does not change
+wf.schedules.pause(schedule_id)           # pause, then resume
+wf.schedules.resume(schedule_id)
+wf.schedules.update(schedule_id, trigger={**trigger, "timezone": "UTC"})
+wf.schedules.list(status="active")
+wf.schedules.delete(schedule_id)
+```
+
 Every method returns a `WorkflowApiResponse`: `success`, `status_code`, `data`, and on failure `error`, `code`, `fields` and `details`. The `error` text holds the error code and each issue with its `step` and `path`. A failed call does not raise. Run statuses are `queued`, `running`, `awaiting_input`, `completed`, `failed` and `cancelled`. Prices are provisional and can change.
+
+#### Monitor triggers
+
+A definition can hold `triggers`: monitor blocks that start a run for each match. Save a version, then turn the trigger on with `workflows.activations`. A workflow has a schedule or a trigger, never both. Monitor triggers need a subscription plan and an API key with no budget cap.
+
+```python
+definition["triggers"] = {
+    "new_paper": {"kind": "monitor", "query": "in vivo CRISPR base editing delivery", "sources": ["arxiv", "pubmed"]}
+}
+wf.definitions.save(definition)
+wf.activations.preview_triggers(name="company-brief")                    # free
+act = wf.activations.create("company-brief", daily_cap=20, run_name="Paper {title} {date}")  # on
+act_id = act.id                                                          # "wfa_..."; every later call takes the id
+wf.activations.test(act_id, sample={"company": "Acme"}, confirm=True)    # one real, paid run
+wf.activations.events(act_id, status="started")                          # matches of the last 14 days
+wf.activations.update(act_id, daily_cap=None)                            # clear the cap
+wf.activations.pause(act_id)                                             # you pause it; resume() or on() starts it again
+wf.activations.resume(act_id)
+wf.activations.off(act_id)                                               # also: on, diff, get, delete
+wf.activations.list(workflow="company-brief")                            # follow .next_cursor
+```
+
+#### Pages, fork, delete and safe retries
+
+A list answers `{<list_key>: [...], "next_cursor": ...}`. `next_cursor` is `None` on the last page; read it as `response.next_cursor` and pass it back as `cursor`. Every object has an `id` (`response.id`). `limit` is 1 to 100 (default 25).
+
+```python
+page = wf.definitions.list_page(q="brief", limit=25)     # GET /v1/workflows/definitions
+while True:
+    for d in page.data["definitions"]:
+        print(d["id"], d["name"], d["version"])
+    if not page.next_cursor:
+        break
+    page = wf.definitions.list_page(q="brief", limit=25, cursor=page.next_cursor)
+
+wf.definitions.fork_from("company-brief", owner_org="valyu", new_name="my-brief")   # copy a shipped definition
+wf.definitions.versions_page("my-brief", limit=10)
+wf.definitions.canonical.get("my-brief")     # every definitions call on its canonical path
+
+# Fork a finished run: reuse its finished steps and run the others again.
+plan = wf.runs.fork_preview(run_id, inputs={"company": "Beta"}, force_rerun=["R1"])   # free; nothing starts
+print(plan.data["counts"], plan.data["create_available"])
+fork = wf.runs.fork(run_id, inputs={"company": "Beta"}, plan_digest=plan.data["plan_digest"],
+                    idempotency_key="fork-beta-1")        # reserves spend for the steps that run again
+
+wf.runs.findings(run_id, "V1")                # what a verify step found
+wf.runs.find_task(task_id)                    # the run and step that made a task
+wf.runs.delete(run_id)                        # a finished run; a 202 says call again after .retry_after seconds
+```
+
+Idempotency: `runs.start()`, `runs.fork()`, `runs.retry()`, `schedules.create()` and `activations.create()` take `idempotency_key` (8 to 128 characters). A repeat call with the same key and request starts nothing and returns the first result; `response.idempotent_replayed` is `True`. The same key with a different request fails with `idempotency.key_reused`.
+
+Headers: `response.retry_after` (seconds) is set on every 429, on a run read while the run is not over and on a run delete that goes on. `runs.get(run_id, if_none_match=response.etag)` answers 304 (`response.not_modified`, `data` is `None`) when the run has not changed. `runs.wait()` does this for you and waits out a longer `Retry-After`.
 
 #### Task templates (deprecated)
 
@@ -379,6 +508,132 @@ valyu.workflows.create(
 
 </details>
 
+### Monitor
+
+A monitor is a standing query. Every newly processed item (arXiv, PubMed, bioRxiv, medRxiv, ChemRxiv, ClinicalTrials.gov, US and EU patents) is scored against it, and a match is recorded as an alert. Monitor is available on every plan until 1 January 2027, billed in credits; from then it needs a subscription plan. Any API key works, including a budget-capped one: a monitor's charges count against the cap of the key that created it, so a capped key is the recommended way to bound what a monitor can spend.
+
+A monitor has three independent features. Each is off (`None`) by default:
+
+- `digest`: when you hear about matches. Off delivers each match as it happens; an object batches them into a digest, for example `{"every": "day", "at": "09:00", "timezone": "Europe/London"}`.
+- `deep_research`: an object (for example `{"mode": "fast"}`, or `{}` for the defaults) starts a paid DeepResearch task per match, or one per digest run when `digest` is set.
+- `extract`: structured JSON per match (see below).
+
+```python
+created = valyu.monitor.create(
+    "in vivo CRISPR base editing",
+    name="CRISPR delivery",
+    sources=["arxiv", "pubmed", "patents_us"],
+    webhook_url="https://example.com/hooks/valyu",
+)
+if not created.success:
+    raise RuntimeError(f"{created.status_code} {created.code}: {created.error}")
+monitor = created.monitor
+secret = monitor.webhook_secret  # returned only once: store it now
+
+monitors = valyu.monitor.list(limit=20)
+valyu.monitor.pause(monitor.id)   # same as update(monitor.id, active=False)
+valyu.monitor.resume(monitor.id)  # same as update(monitor.id, active=True)
+
+alerts = valyu.monitor.alerts.list(monitor_id=monitor.id, status="alert_only", limit=10)
+for alert in alerts.alerts:
+    print(alert.score, alert.item.title, alert.item.url)
+
+# Tell the monitor whether an alert was a real match (a new monitor has none yet).
+if alerts.alerts:
+    valyu.monitor.feedback.submit(alerts.alerts[0].id, is_match=False, feedback="Only mentioned in passing")
+```
+
+**Cost.** An active monitor is billed daily for each source it watches: arxiv 40 credits, pubmed 20, each of the other six 5. Pin `sources`: omitting it watches all 8 for 90 credits a day.
+
+**Digest.** `email_alerts=True` emails each match as it happens. A monitor with a `digest` and research off instead sends one digest email per run, and one `monitor.digest` webhook, with that run's matches. `every` is `"day"`, `"week"` or `"month"`; `days` picks the weekdays (1 Mon to 7 Sun) or days of the month (1 to 28) for the last two:
+
+```python
+digest = valyu.monitor.create(
+    "solid-state battery electrolytes",
+    sources=["arxiv", "chemrxiv"],
+    digest={"every": "day", "at": "09:00", "timezone": "Europe/London"},
+    email_alerts=True,
+)
+print(digest.monitor.digest.next_run_at)  # next run, UTC
+
+# Add a DeepResearch report per digest run, then turn it off again.
+valyu.monitor.update(digest.monitor.id, email_alerts=False, deep_research={"mode": "fast"})
+valyu.monitor.update(digest.monitor.id, deep_research=None)
+
+# Back to each match as it happens.
+valyu.monitor.update(digest.monitor.id, digest=None)
+```
+
+A research digest delivers its matches with the report, so it cannot also set `email_alerts=True`.
+
+**JSON output.** Pass `extract={"schema": ...}` (a JSON Schema with `"type": "object"` or `"array"` at the top) and every match is read into it. The result is on the alert and the webhook as `extracted`. It costs 2 credits per match and cannot be combined with `deep_research` or `digest`.
+
+```python
+trials = valyu.monitor.create(
+    "Phase 3 trials of GLP-1 drugs",
+    sources=["clinicaltrials"],
+    extract={
+        "schema": {
+            "type": "object",
+            "properties": {
+                "sponsor": {"type": "string"},
+                "drug": {"type": "string"},
+                "enrollment": {"type": "integer", "nullable": True},
+            },
+        }
+    },
+)
+for alert in valyu.monitor.alerts.list(monitor_id=trials.monitor.id).alerts:
+    print(alert.extracted)  # {"sponsor": "...", "drug": "...", "enrollment": 450}
+```
+
+Other methods: `get`, `update`, `delete`, `test_webhook`, `rotate_webhook_secret`, `alerts.get`, and `feedback.get`, `feedback.list` and `feedback.delete`. Each returns a response model with `success` and `status_code`; a failure also carries `code`, `hint`, `retryable`, `request_id`, `field_errors` and `recovery`, and its `error` ends with the hint. Fields the SDK does not name yet are kept on the models, so read them with `getattr(alert, "field", None)`.
+
+**Spend caps and credits.** `create` and `resume` (`update(..., active=True)`) return a 402 when today's charge cannot be paid. `code` is `"spend_cap_reached"` when the key that created the monitor has reached its spend cap (raise the key's cap on the platform's API keys page), or `"insufficient_credits"` when the organisation is out of credits (top up). When this happens to a running monitor, the system pauses it and sets `monitor.paused_reason` to the same code; it is `None` while the monitor is active and when you paused it yourself. Fix the cause, then call `resume`.
+
+From 1 January 2027, every Monitor call (`create` and `resume` included) returns a 403 with `code` `"subscription_required"` for an organisation without a subscription plan, and `recovery["upgrade_url"]` links to the plans page. That organisation's running monitors pause with `paused_reason` `"subscription_required"`.
+
+```python
+res = valyu.monitor.resume(monitor.id)
+if res.status_code == 402:
+    print(res.code, res.hint)  # spend_cap_reached: raise the key's cap; insufficient_credits: top up
+```
+
+`create` retries a 429 itself. If a retried create returns `monitor_exists`, the first attempt succeeded and its webhook secret was lost with that response: call `valyu.monitor.rotate_webhook_secret(created.recovery["monitor_id"])` for a new one.
+
+**Webhooks.** Each delivery is signed twice with the same secret: with [Standard Webhooks](https://www.standardwebhooks.com/) headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) and with `X-Valyu-Signature` and `X-Valyu-Timestamp`. Verify the raw request body before parsing it. The verifiers return `False` for any missing or malformed input and never raise.
+
+```python
+from valyu import verify_monitor_webhook
+
+# Pass the request headers as they are (a dict, or a Flask, Django or Starlette headers object).
+ok = verify_monitor_webhook(request_body_bytes, request.headers, secret)
+
+# Or pass the Standard Webhooks values yourself.
+ok = verify_monitor_webhook(
+    request_body_bytes,
+    request.headers["webhook-signature"],
+    request.headers["webhook-timestamp"],
+    secret,
+    webhook_id=request.headers["webhook-id"],
+)
+```
+
+Both reject a timestamp more than 5 minutes from now; set `tolerance_seconds` to change the window, or `None` to turn the check off.
+
+**Clinical trials and patents.** Clinical trial alerts also carry `alert.clinical_trial`: `nct_id`, `is_new` (a new registration or an update), `overall_status`, `phases`, `enrollment`, `has_results` and `changes` (each tracked field that moved since the trial's previous revision, with `from` and `to`). One alert is one registry revision, so a study can alert more than once. Patent alerts carry `alert.patent`: `patent_uid`, `patent_number`, `kind_code`, `assignee`, `filing_date` and `ipc`. Clinical trials arrive daily, US patents weekly on Tuesdays and European patents on Wednesdays.
+
+**Webhook payloads.** The JSON body has one of four shapes:
+
+| `type` | Body |
+|---|---|
+| `monitor.alert` | `{type, monitor_id, alert}`: one match |
+| `monitor.digest` | `{type, monitor_id, deepresearch_id, alerts}`: one daily run; `deepresearch_id` is `null` when research is off |
+| `monitor.test` | `{type, monitor_id, sent_at}`: from `test_webhook` |
+| `monitor.paused` | `{type, monitor_id, paused_reason, paused_at}`: the system paused the monitor because the creating key reached its spend cap (`spend_cap_reached`), the organisation ran out of credits (`insufficient_credits`) or, from 1 January 2027, has no subscription plan (`subscription_required`); sent once per pause |
+
+Deliveries are at least once, so the same event can arrive more than once: dedupe on the `webhook-id` header.
+
 ### Data Sources
 
 List available data sources programmatically.
@@ -424,7 +679,7 @@ Search, answer and DeepResearch responses may also carry non-fatal `warnings` (a
 
 ### Rate limits
 
-A request that exceeds your plan's rate limit gets back HTTP 429. `search()`, `contents()`, `answer()`, `deepresearch.create()`, `batch.create()`, and `batch.add_tasks()` retry it automatically — a 429 means the request was never accepted or billed, so retrying is always safe. Each retry waits the amount of time the response asks for (capped at 60 seconds), up to `max_rate_limit_retries` attempts (default 2):
+A request that exceeds your plan's rate limit gets back HTTP 429. `search()`, `contents()`, `answer()`, `deepresearch.create()`, `deepresearch.edit()`, `deepresearch.restore_version()`, `batch.create()`, `batch.add_tasks()`, and `monitor.create()` retry it automatically: a 429 means the request was never accepted or billed, so retrying is always safe. Each retry waits the amount of time the response asks for (capped at 60 seconds), up to `max_rate_limit_retries` attempts (default 2):
 
 ```python
 valyu = Valyu(max_rate_limit_retries=5)  # default is 2; use 0 to disable retrying

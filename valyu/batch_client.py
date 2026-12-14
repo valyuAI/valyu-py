@@ -49,8 +49,8 @@ class BatchClient:
 
         Args:
             name: Optional name for the batch
-            mode: Research mode, priced per task - "fast" ($0.15625, 25 credits), "standard" (default,
-                  $0.625, 100 credits), "heavy" ($3.125, 500 credits) or "max" ($15.625, 2,500 credits).
+            mode: Research mode, priced per task - "fast" (25 credits), "standard" (default,
+                  100 credits), "heavy" (500 credits) or "max" (2,500 credits).
                   "instant" is not available for batches.
             model: Deprecated. Use 'mode' instead. Research mode - "fast", "standard" (default),
                   "heavy" or "max"
@@ -477,8 +477,8 @@ class BatchClient:
         Args:
             tasks: List of task inputs
             name: Optional name for the batch
-            mode: Research mode, priced per task - "fast" ($0.15625, 25 credits), "standard" (default,
-                  $0.625, 100 credits), "heavy" ($3.125, 500 credits) or "max" ($15.625, 2,500 credits).
+            mode: Research mode, priced per task - "fast" (25 credits), "standard" (default,
+                  100 credits), "heavy" (500 credits) or "max" (2,500 credits).
                   "instant" is not available for batches.
             model: Deprecated. Use 'mode' instead. Research mode - "fast", "standard" (default),
                   "heavy" or "max"
