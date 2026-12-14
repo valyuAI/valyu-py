@@ -68,10 +68,32 @@ response = valyu.search(
 | `response_length` | `str \| int` | `None` | `"short"`, `"medium"`, `"large"`, `"max"`, or character count |
 | `include_abstracts` | `bool` | `False` | Search PubMed's complete abstract corpus instead of full-text papers |
 | `include_image_links` | `bool` | `True` | When `False`, image markdown `![alt](url)` in result content becomes `[Image: alt]` and images with no alt text are removed |
+| `highlights` | `bool \| dict` | `None` | Return verbatim passages instead of full content. `True`, or `{"max_characters": 500-25000, "query": "..."}`. Not allowed with `fast_mode` or `url_only` |
 | `category` | `str` | `None` | Category filter |
 | `fast_mode` | `bool` | `False` | Faster results, shorter content |
 
 </details>
+
+#### Highlights
+
+Get the passages that answer your query, instead of the full page. Each result has `highlights` (verbatim passages, in page order) and `highlight_scores` (0-1, same order) and has no `content`.
+
+```python
+# Default: up to 3000 highlight characters per result
+response = valyu.search("CRISPR off-target effects", highlights=True)
+
+# Object form: set the size, or pick passages with a different question
+response = valyu.search(
+    "CRISPR gene therapy",
+    highlights={"max_characters": 6000, "query": "What are the off-target risks?"},
+)
+
+for result in response.results:
+    for text, score in zip(result.highlights, result.highlight_scores):
+        print(f"{score:.2f}  {text}")
+```
+
+`max_characters` is an integer from 500 to 25000 (API default 3000). `query` is a string of at most 1000 characters. `highlights` cannot be used with `fast_mode` or `url_only`.
 
 ### Contents
 

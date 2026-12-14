@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.15.4
+
+- `search()` accepts a new `highlights` argument, on `Valyu` and `AsyncValyu`. Pass `True`, or an object with optional `max_characters` (integer, 500 to 25000) and `query` (string, up to 1000 characters). A result then has `highlights` (verbatim passages in page order) and `highlight_scores` (0 to 1, same order) and has no `content`. The SDK sends the field only when you set it. It returns an error response before any request is sent if the options are not valid, or if `highlights` is used with `fast_mode` or `url_only`.
+- `SearchResult.content` is now optional, and `SearchResult` has the new optional fields `highlights` and `highlight_scores`. New exported `HighlightsConfig` type.
+- Code that reads `result.content` should handle `None`: a result with highlights has no content.
+
 ## 2.15.3
 
 - Workflows: the verify tier is set on each verify step in the workflow, not per run. The `tier` argument of `workflows.runs.start()` and `workflows.runs.estimate()` is deprecated. It is still accepted, it emits a `DeprecationWarning` and it is not sent.
