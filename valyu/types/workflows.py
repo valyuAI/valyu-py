@@ -454,10 +454,97 @@ class WorkflowSuggestion(TypedDict, total=False):
     fix: Dict[str, Any]
 
 
-class WorkflowConflict(TypedDict, total=False):
+WorkflowConflictStatus = Literal["resolved", "kept_both", "removed", "open"]
+WorkflowConflictDecision = Literal["adopt", "keep_both", "remove", "open_question"]
+WorkflowConflictConfidence = Literal["high", "medium", "low"]
+
+
+class WorkflowConflictSource(TypedDict):
+    """A passage that a conflict rests on (`sources` of a side, or `evidence`). A checkpoint read
+    cuts each `quote` to a short text and ends a cut quote with an ellipsis."""
+
+    alias: Optional[int]
+    title: Optional[str]
+    url: Optional[str]
+    quote: str
+    origin: Literal["primary", "secondary", "unknown"]
+    as_of: Optional[str]
+
+
+class _WorkflowConflictSideRequired(TypedDict):
+    report: str  # the step that holds the report
+    claim_id: str
+    text: Optional[str]
+    sources: List[WorkflowConflictSource]
+
+
+class WorkflowConflictSide(_WorkflowConflictSideRequired, total=False):
+    """One side of a conflict: a claim of one report."""
+
+    item: str  # for a for-each step: the item key
+    unit: str  # for a for-each step: the id of the report of the item
+    chosen: bool  # only for an adopt decision that names one side
+
+
+class WorkflowConflictSecondCheck(TypedDict, total=False):
+    verdict: Literal["approve", "reject", "cannot_tell"]
+    note: Optional[str]
+    quote_verified: bool  # absent when not checked
+
+
+class _WorkflowConflictEditRequired(TypedDict):
+    report: str
+    kind: Literal["exact", "open_question", "reword"]
+    from_version: Optional[str]
+    to_version: Optional[str]
+    changed: int
+
+
+class WorkflowConflictEdit(_WorkflowConflictEditRequired, total=False):
+    """An edit that the verify step made for a conflict."""
+
+    item: str
+    unit: str
+
+
+class _WorkflowConflictUnappliedRequired(TypedDict):
+    report: str
+    reason: str
+
+
+class WorkflowConflictUnapplied(_WorkflowConflictUnappliedRequired, total=False):
+    """An edit that the verify step could not apply (the conflict is then `open`)."""
+
+    item: str
+    unit: str
+
+
+class WorkflowConflict(TypedDict):
     """One item of `data["conflicts"]` from `runs.conflicts()` (and of a checkpoint read)."""
 
-    status: str  # how the verify step decided the conflict; open ones come first
+    id: str
+    step: str
+    topic: str
+    status: WorkflowConflictStatus
+    decision: WorkflowConflictDecision
+    value: Optional[str]
+    confidence: WorkflowConflictConfidence
+    reason: str
+    question: Optional[str]
+    sides: List[WorkflowConflictSide]
+    evidence: List[WorkflowConflictSource]  # passages that belong to no side
+    second_check: Optional[WorkflowConflictSecondCheck]
+    edits: List[WorkflowConflictEdit]
+    unapplied: List[WorkflowConflictUnapplied]
+
+
+class WorkflowConflictSummary(TypedDict):
+    """`conflict_summary`: the number of conflicts for each status."""
+
+    resolved: int
+    kept_both: int
+    removed: int
+    open: int
 
 
 class WorkflowConflictsPage(TypedDict, total=False):
@@ -465,8 +552,8 @@ class WorkflowConflictsPage(TypedDict, total=False):
 
     step: str
     attempt: int
-    conflicts: List[Dict[str, Any]]
-    conflict_summary: Dict[str, int]
+    conflicts: List[WorkflowConflict]
+    conflict_summary: WorkflowConflictSummary
     total: int
     next_cursor: Optional[str]
     conflicts_available: bool
@@ -476,8 +563,8 @@ class WorkflowConflictsPage(TypedDict, total=False):
 class WorkflowCheckpointConflicts(TypedDict, total=False):
     """Fields that a checkpoint read adds for the verify step that it reviews."""
 
-    conflicts: List[Dict[str, Any]]
-    conflict_summary: Dict[str, int]
+    conflicts: List[WorkflowConflict]  # each quote is cut short
+    conflict_summary: WorkflowConflictSummary
     conflicts_total: int
     conflicts_available: bool
     conflicts_unavailable_reason: str

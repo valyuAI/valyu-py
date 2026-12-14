@@ -10,7 +10,7 @@ Workflows catch up with the API. Existing methods and arguments work as before.
 - Activation status: a turned-off activation now reads as `paused` (`activations.off()` is the same as `pause()`). `off` stays in the `WorkflowActivationStatus` type for old records, and `status="off"` still works as a filter. An activation can have the warning `near_step_limit`.
 - A workflow can have up to 100 steps (was 50).
 - A task in `deepresearch.list()` can have `workflow_one_step`. `exclude_workflow_tasks` is documented.
-- New types: `WorkflowSuggestion`, `WorkflowConflict`, `WorkflowConflictsPage`, `WorkflowCheckpointConflicts`.
+- New types: `WorkflowSuggestion`, `WorkflowConflict` (with `WorkflowConflictSide`, `WorkflowConflictSource`, `WorkflowConflictSecondCheck`, `WorkflowConflictEdit`, `WorkflowConflictUnapplied`, `WorkflowConflictSummary` and the status, decision and confidence literals), `WorkflowConflictsPage`, `WorkflowCheckpointConflicts`.
 
 ## 2.15.4
 
