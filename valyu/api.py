@@ -49,6 +49,7 @@ from valyu.deepresearch_client import DeepResearchClient
 from valyu.batch_client import BatchClient
 from valyu.workflows_client import WorkflowsClient
 from valyu.monitor_client import MonitorClient
+from valyu.files_client import FilesClient
 
 
 class Valyu:
@@ -142,6 +143,9 @@ class Valyu:
 
         # Initialize Monitor client
         self.monitor = MonitorClient(self)
+
+        # Initialize Files client
+        self.files = FilesClient(self)
 
     # ------------------------------------------------------------------
     # Lifecycle

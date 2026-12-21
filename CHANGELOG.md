@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.15.6
+
+Files API. Existing methods and arguments work as before. The Files API must be live on your API host before you use these calls.
+
+- New `files` resource on `Valyu`: `list(limit, cursor, metadata)`, `iter_all(limit, metadata)`, `upload(source, filename, media_type, metadata)`, `get`, `update_metadata` (replaces the whole object), `download`, `content_url` and `delete`. `upload()` sends a file up to about 7 MB in one request and a larger file straight to storage. `download()` does not send your API key to storage.
+- `deepresearch.create()` `files` items can be `{"file_id": ..., "context": ...}` (new `FileReference`) as well as uploads. `FileAttachment` has `metadata`. A task status has typed `attachments` (with `file_id` for library files).
+- New types: `LibraryFile`, `FileTaskUse`, `FileReference`, `FileResponse`, `FileListResponse`, `FileDeleteResponse`, `FileContentResponse`, `FileContentUrlResponse`.
+
 ## 2.15.5
 
 Workflows catch up with the API. Existing methods and arguments work as before.

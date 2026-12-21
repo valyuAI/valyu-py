@@ -1,4 +1,4 @@
-__version__ = "2.15.5"
+__version__ = "2.15.6"
 
 from .types.response import SearchResponse, HighlightsConfig
 from .types.contents import (
@@ -141,6 +141,16 @@ from .types.monitor import (
     MonitorFeedbackListResponse,
     MonitorFeedbackDeleteResponse,
 )
+from .types.files import (
+    LibraryFile,
+    FileTaskUse,
+    FileReference,
+    FileResponse,
+    FileListResponse,
+    FileDeleteResponse,
+    FileContentResponse,
+    FileContentUrlResponse,
+)
 from .types.rate_limit import RateLimitDetail, RateLimitInfo
 from .types.warning import ResponseWarning
 from .exceptions import RateLimitError
@@ -156,6 +166,14 @@ from .webhooks import (
 )
 
 __all__ = [
+    "LibraryFile",
+    "FileTaskUse",
+    "FileReference",
+    "FileResponse",
+    "FileListResponse",
+    "FileDeleteResponse",
+    "FileContentResponse",
+    "FileContentUrlResponse",
     "SearchResponse",
     "HighlightsConfig",
     "ContentsResponse",

@@ -16,6 +16,7 @@ from typing import Optional, List, Literal, Union, Dict, Any, Callable, Tuple
 from valyu._errors import error_message as _error_message
 from valyu._rate_limit import rate_limit_detail_from_response, send_with_rate_limit_retry
 from valyu.exceptions import RateLimitError
+from valyu.types.files import FileReference
 from valyu.types.deepresearch import (
     AlertEmailConfig,
     DeepResearchMode,
@@ -141,7 +142,7 @@ def _validate_file_contexts(files: Optional[List[Any]]) -> Optional[str]:
     for i, f in enumerate(files):
         ctx = (
             f.context
-            if isinstance(f, FileAttachment)
+            if isinstance(f, (FileAttachment, FileReference))
             else (f.get("context") if isinstance(f, dict) else None)
         )
         if not ctx:
@@ -271,7 +272,7 @@ class DeepResearchClient:
             fields["files"] = [
                 (
                     f.model_dump(by_alias=True, exclude_none=True)
-                    if isinstance(f, FileAttachment)
+                    if isinstance(f, (FileAttachment, FileReference))
                     else f
                 )
                 for f in files
@@ -326,7 +327,7 @@ class DeepResearchClient:
         report_format: Optional[str] = None,
         search: Optional[Union[SearchConfig, Dict[str, Any]]] = None,
         urls: Optional[List[str]] = None,
-        files: Optional[List[Union[FileAttachment, Dict[str, Any]]]] = None,
+        files: Optional[List[Union[FileAttachment, FileReference, Dict[str, Any]]]] = None,
         deliverables: Optional[List[Union[str, Deliverable, Dict[str, Any]]]] = None,
         mcp_servers: Optional[List[Union[MCPServerConfig, Dict[str, Any]]]] = None,
         code_execution: Optional[bool] = None,
@@ -379,7 +380,10 @@ class DeepResearchClient:
                      Locked for the whole research run — the agent cannot toggle it mid-research.
                    - category: Category filter for results
             urls: URLs to extract and analyze
-            files: File attachments (PDFs, images)
+            files: File attachments (PDFs, images). Each item is an upload (`FileAttachment`, or a dict
+                   with `data`, `filename`, `mediaType`, and optional `context` and `metadata`) or a file
+                   of the library (`FileReference`, or `{"file_id": "file_...", "context": "..."}`), not both.
+                   An upload with `metadata` is also kept in the library with that metadata.
             deliverables: Additional file outputs to generate (CSV, Excel, PowerPoint, Word, PDF, HTML, JSON). Max 10.
                          Can be simple strings or Deliverable objects with detailed configuration.
             mcp_servers: MCP server configurations for custom tools
