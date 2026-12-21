@@ -637,6 +637,39 @@ Both reject a timestamp more than 5 minutes from now; set `tolerance_seconds` to
 
 Deliveries are at least once, so the same event can arrive more than once: dedupe on the `webhook-id` header.
 
+### Files
+
+Upload a file once, then use it in many DeepResearch tasks and workflow runs. A library file has an id (`file_...`) and your own `metadata` (string pairs). The platform key of your organisation sees every file of the organisation; any other API key sees only the files that it uploaded.
+
+```python
+from valyu import Valyu
+
+valyu = Valyu()
+
+# Add a file (a path or bytes). A file over about 7 MB goes to storage directly.
+up = valyu.files.upload("report.pdf", metadata={"project": "q4"})
+file_id = up.file.file_id
+
+# List, with a metadata filter, and read every page
+page = valyu.files.list(limit=20, metadata={"project": "q4"})
+for f in valyu.files.iter_all(metadata={"project": "q4"}):
+    print(f.file_id, f.name)
+
+valyu.files.get(file_id)                        # has used_in_tasks and tasks
+valyu.files.update_metadata(file_id, {"project": "q4", "stage": "final"})  # replaces ALL metadata
+data = valyu.files.download(file_id).content    # bytes (the API key is not sent to storage)
+url = valyu.files.content_url(file_id).url      # presigned URL, valid for about 60 seconds
+valyu.files.delete(file_id)
+
+# Use a library file in a DeepResearch task
+valyu.deepresearch.create(
+    query="Summarize the risks in this report",
+    files=[{"file_id": file_id, "context": "Q4 board report"}],
+)
+```
+
+In a workflow run, a `file` input can be `{"file_id": "file_..."}`. Every call returns a response with `success` and never raises for an API error; on failure read `error` and `code` (for example `files.not_found`).
+
 ### Data Sources
 
 List available data sources programmatically.

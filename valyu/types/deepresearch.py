@@ -84,6 +84,23 @@ class FileAttachment(BaseModel):
         default=None,
         description="Context about the file (max 50,000 characters; 100,000 combined across all files)",
     )
+    metadata: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Key-value pairs (string values). With metadata, the upload is also kept in the file library with it.",
+    )
+
+
+class DeepResearchAttachment(BaseModel):
+    """A file that a task read. `file_id` is set when the file is in the file library."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: Optional[str] = None
+    file_id: Optional[str] = None
+    filename: Optional[str] = None
+    media_type: Optional[str] = None
+    bytes: Optional[int] = None
+    context: Optional[str] = None
 
 
 class CoverArt(BaseModel):
@@ -954,6 +971,9 @@ class DeepResearchStatusResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     success: bool
+    attachments: Optional[List[DeepResearchAttachment]] = Field(
+        default=None, description="Files the task read (`file_id` is set for library files)"
+    )
     deepresearch_id: Optional[str] = None
     status: Optional[_OpenStatus] = None
     query: Optional[str] = None
